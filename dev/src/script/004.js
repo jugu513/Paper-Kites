@@ -7,7 +7,7 @@
    分发只做「重新拉取 + 重渲染」，不写数据——数据真源在各标签页自己的
    IndexedDB，避免跨标签并发写竞争。 */
 BF.sync = (function () {
-  const CHANNEL = 'beifeng-sync';
+  const CHANNEL = 'zhiyuan-sync';
   /* 纳入跨标签同步的本地事件：取值匹配 BF.EVENTS，与事件总线扩面一一对应 */
   const BCAST = [
     BF.EVENTS.SETTINGS, BF.EVENTS.BOOKSHELF, BF.EVENTS.ANNOTATION, BF.EVENTS.READING_STATE,

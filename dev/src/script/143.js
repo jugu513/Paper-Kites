@@ -1,497 +1,967 @@
-/* ================= BF.smart 章节 / AI 路由层 =================
-   把分散的「分章路由 / AI-或-本地回退 / 导入增强」收敛成统一入口：
-   - chapters(text)：分章统一入口（未来可在此切换主线程/Worker/AI 策略）
-   - aiOr(aiFn, localFn)：有 key 才花配额走 AI，否则（或 AI 抛错时）回退本地结果。async。
-   - importEnrich(bookId)：导入后 AI 摘要 + 标签，写回 book meta */
-BF.smart = (function () {
-  /* 分章统一入口：大文件(>512KB)自动切 Worker 线程池离线计算，避免卡 UI；
-     其余同步（零开销），Worker 失败回退主线程。importFile 统一调这里，只有这一个入口。 */
-  async function chapters(text) {
-    var opts = {
-      strategy: BF.settings.get('chapterStrategy') || 'smart',
-      chapterRegex: BF.settings.get('chapterRegex') || '',
-      chapterWordCount: BF.settings.get('chapterWordCount') || BF.settings.DEFAULTS.chapterWordCount,
-      autoDetectTitle: BF.settings.get('autoDetectTitle') !== false,
-      mergeTocBlock: BF.settings.get('mergeTocBlock') !== false,
+/* ================= Worker 线程池（大文件分章离线计算） =================
+   仅对 >512KB 的文本走 Worker，避免正则分章阻塞主线程；小文件与不支持环境回退同步分章。
+   Worker 源码经 .toString() 注入主线程同一份分章核心（cleanText/_splitBounds/
+   _buildChapters/_regexRisk），单实现双调用，且大书路径也先跑 cleanText，
+   结果天然一致；回溯防护（_regexRisk）也随之覆盖 Worker 路径。 */
+BF.workerPool = (function () {
+  /* Worker 按 op 分池，不是单实例串行：
+     ① 全部 op 共用一个 Worker 时，导入大书会时分章/压缩/搜索互相排队
+     ② onerror reject 了 pending 但 _worker 不置 null，之后 postMessage 进死 Worker 永久 pending
+     ③ 任务无超时、pending 无上限，卡死会一直挂着。
+     因此：分池 + 死亡自愈 + 请求超时 + pending 上限。 */
+  var _pool = {};            /* op → {w, dead} */
+  var _url = null, _seq = 0, _pending = {};
+  var TASK_TIMEOUT = BF.CONFIG.WORKER_TASK_TIMEOUT; /* 单任务超时（压缩大文本可能较慢，取 60s） */
+  var MAX_PENDING = BF.CONFIG.WORKER_MAX_PENDING;   /* pending 上限，超出直接拒绝，防无限堆积 */
+  var POOL_OPS = ['split', 'compress', 'decompress', 'search'];
+  function _workerSrc() {
+    /* 分章唯一实现：Worker 复用主线程 BF.library 的核心函数源码
+       （cleanText / _splitBounds / _buildChapters 经 .toString() 注入），
+       两处不分叉，且大书路径也先跑 cleanText。 */
+    var reSrc = String(BF.library.RE_CHAPTER);
+    var coreSrc = [
+      'var cleanText = ' + BF.library.cleanText.toString() + ';',
+      'var _splitBounds = ' + BF.library._splitBounds.toString() + ';',
+      'var _buildChapters = ' + BF.library._buildChapters.toString() + ';',
+      /* 回溯静态检测器与分章核心同源注入（_splitBounds 内部调用它），
+         保证 Worker 路径与主线程同一把尺，不造第二份副本。 */
+      'var _regexRisk = ' + _regexRisk.toString() + ';',
+    ].join('\n');
+    var splitWrap = 'function split(text,o){var t=cleanText(text);var b=_splitBounds(t,o);if(!(b[0]===0&&b[b.length-1]===t.length)){return [{title:"\\u6b63\\u6587",content:t.trim()}];}return _buildChapters(t,b,o);}';
+    return [
+      'var RE_CHAPTER = ' + reSrc + ';',
+      coreSrc,
+      splitWrap,
+      'function b2a(u8){var s="";var CH=0x8000;for(var i=0;i<u8.length;i+=CH)s+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));return btoa(s);}',
+      'function a2b(b){var s=atob(b);var o=new Uint8Array(s.length);for(var i=0;i<s.length;i++)o[i]=s.charCodeAt(i);return o;}',
+      'async function gz(text){var cs=new CompressionStream("gzip");var blob=await new Response(new Blob([text]).stream().pipeThrough(cs)).blob();return "gz1:"+b2a(new Uint8Array(await blob.arrayBuffer()));}',
+      'async function ugz(s){var bin=atob(s.slice(4));var u8=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);var ds=new DecompressionStream("gzip");return await new Response(new Blob([u8]).stream().pipeThrough(ds)).text();}',
+      'function _fold(s){var r="";for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c>=0xFF01&&c<=0xFF5E)c-=0xFEE0;else if(c===0x3000)c=0x20;if(c>=65&&c<=90)c+=32;r+=String.fromCharCode(c);}return r;}function search(text,q){var out=[];if(!text||!q)return out;var tn=_fold(text),qn=_fold(q);var pos=0,count=0;while((pos=tn.indexOf(qn,pos))!==-1&&count<20){var start=Math.max(0,pos-20);out.push({pos:pos,ctx:(start>0?"…":"")+text.slice(start,pos+q.length+30)+"…"});pos+=qn.length;count++;}return out;}',
+      'self.onmessage=function(ev){var d=ev.data||{};if(d.op==="search"){try{var hits=search(d.text,d.q||"");self.postMessage({id:d.id,ok:true,hits:hits});}catch(e){self.postMessage({id:d.id,ok:false,error:String((e&&e.message)||e)});}return;}if(d.op==="compress"){gz(d.text).then(function(r){self.postMessage({id:d.id,ok:true,result:r});}).catch(function(e){self.postMessage({id:d.id,ok:false,error:String((e&&e.message)||e)});});return;}if(d.op==="decompress"){ugz(d.text).then(function(r){self.postMessage({id:d.id,ok:true,result:r});}).catch(function(e){self.postMessage({id:d.id,ok:false,error:String((e&&e.message)||e)});});return;}try{var c=split(d.text,d.opts||{});self.postMessage({id:d.id,ok:true,chapters:c});}catch(e){self.postMessage({id:d.id,ok:false,error:String((e&&e.message)||e)});}};'
+    ].join('\n');
+  }
+  function _spawn() {
+    if (!_url) { var src = _workerSrc(); _url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' })); }
+    var w = new Worker(_url);
+    w.onmessage = function (ev) {
+      var d = ev.data || {};
+      var p = _pending[d.id];
+      if (!p) return;
+      delete _pending[d.id];
+      /* 三处完成路径（onmessage / _rejectAll / 超时兜底）都必须 end 掉 jobId，
+         漏任何一处，运维台「进程」页就会留下一条永不消失的残留任务。 */
+      if (p.jobId && BF.jobs && BF.jobs.end) { try { BF.jobs.end(p.jobId); } catch (e) {} }
+      if (p.cancel) { try { p.cancel(); } catch (e) {} }
+      if (d.ok) p.resolve(d.chapters !== undefined ? d.chapters : (d.hits !== undefined ? d.hits : d.result));
+      else p.reject(new Error(d.error));
     };
-    /* 派发 Worker 前用同一把静态检测尺预检自定义正则。命中则明示 +
-       改传空串，让 Worker 直接用内置规则——否则 Worker 内的回退是静默的
-       （_splitBounds 注入 Worker 后不能引用 BF 打印日志），用户无从知晓。 */
-    var _crx = (opts.chapterRegex || '').trim();
-    if (_crx) {
-      var _crxRisk = _regexRisk(_crx);
-      if (_crxRisk) { opts.__regexRejected = _crxRisk; opts.chapterRegex = ''; }
+    w.onerror = function (e) {
+      var msg = (e && e.message) || 'worker error';
+      /* 标记所在池死亡并置空：下次调用会重建——不置 null 就会继续 postMessage 进死 Worker，永久 pending */
+      var _deadOp = null;
+      for (var k in _pool) { if (_pool[k] && _pool[k].w === w) { _pool[k].dead = true; _pool[k].w = null; _deadOp = k; } }
+      /* 只 reject 这个 Worker 自己的 op：池是按 op 分开的，一个 split Worker 崩了
+         不该把同时在跑的 compress / search 任务一起判死（与超时路径同一口径）。 */
+      try { w.terminate(); } catch (_) {}
+      if (_deadOp) _rejectAllOp(_deadOp, new Error('Worker 异常：' + msg + '（已重建，下次调用自动恢复）'));
+      else _rejectAll(new Error('Worker 异常：' + msg + '（已重建，下次调用自动恢复）'));
+    };
+    return w;
+  }
+  function _ensure(op) {
+    var key = (op === 'split') ? 'split' : op;
+    var slot = _pool[key];
+    if (slot && slot.w && !slot.dead) return slot.w;
+    var w = _spawn();
+    _pool[key] = { w: w, dead: false };
+    return w;
+  }
+  function _rejectAll(err) {
+    Object.keys(_pending).forEach(function (k) {
+      var p = _pending[k]; delete _pending[k];
+      if (p.jobId && BF.jobs && BF.jobs.end) { try { BF.jobs.end(p.jobId); } catch (e) {} }
+      if (p && p.cancel) { try { p.cancel(); } catch (e) {} }
+      try { p.reject(err); } catch (_) {}
+    });
+  }
+  function _rejectAllOp(op, err) {
+    /* 按 op 分组 reject，而非全局 _rejectAll：超时/崩溃时只清同 op 的 pending，
+       不影响其它 op 的任务（如 split 超时不连坐 compress）。 */
+    var _op = op || '?';
+    Object.keys(_pending).forEach(function (k) {
+      var p = _pending[k]; if (!p || p.op !== _op) return;
+      delete _pending[k];
+      if (p.jobId && BF.jobs && BF.jobs.end) { try { BF.jobs.end(p.jobId); } catch (e) {} }
+      if (p.cancel) { try { p.cancel(); } catch (e) {} }
+      try { p.reject(err); } catch (_) {}
+    });
+  }
+  function _register(id, resolve, reject, meta) {
+    if (Object.keys(_pending).length >= MAX_PENDING) {
+      try { reject(new Error('任务队列已满（' + MAX_PENDING + '），请稍后重试')); } catch (e) {}
+      return false;
     }
-    _warnRegexRisk(opts);
-    if (String(text).length > 512 * 1024 && BF.workerPool && BF.workerPool.available()) {
+    var cancelFn = null;
+    /* 任务元数据：进 _pending 时记下 op/大小/开始时间，并登记到 BF.jobs，
+       运维台「进程」页据此显示"谁在跑、跑了多久"。
+       _pending 本身是闭包私有，外部拿不到这些细节。 */
+    var m = meta || {};
+    var jobId = 0;
+    /* search op 不登记 BF.jobs：
+       search 是高频短命任务（书内/跨书搜索每批 6 章就一次，毫秒级完成），
+       登记会让顶栏任务 chip 频繁闪动（begin→end）。split/compress/decompress 仍登记
+       （真正会跑秒级以上的重任务，运维台需要可见）。超时/完成路径对 jobId=0 天然跳过。 */
+    if (BF.jobs && BF.jobs.begin && (m.op || '?') !== 'search') {
+      try { jobId = BF.jobs.begin(m.op || 'worker', { kind: 'worker', detail: m.detail || '' }); } catch (e) {}
+    }
+    _pending[id] = { resolve: resolve, reject: reject, op: m.op || '?', bytes: m.bytes || 0, jobId: jobId, get cancel() { return cancelFn; } };
+    /* 超时兜底：到点未回包则 reject 并清 pending，避免永久悬挂 */
+    if (BF.timers && BF.timers.timeout) cancelFn = BF.timers.timeout(function () {
+      var p = _pending[id];
+      if (!p) return;
+      delete _pending[id];
+      if (p.jobId && BF.jobs && BF.jobs.end) { try { BF.jobs.end(p.jobId); } catch (e) {} }
+      /* 超时后把对应 Worker 终止并标记 dead，下次调用自动重建：
+         只 reject 任务会让卡死的 Worker 继续占着池，后续消息永远不回。 */
       try {
-        const _w = await BF.workerPool.splitChaptersAsync(text, opts);
-        /* Worker 路径补齐 sid：
-           Worker 经 .toString() 复用主线程同一份分章核心（cleanText /
-           _splitBounds / _buildChapters，见 _workerSrc），分章结果与主线程一致；
-           但 BF.cfi 不在 Worker 作用域，sid 由
-           这里在**主线程**回填（不内联第二份 stableSid，避免又一处漂移）。 */
-        BF.library.__ensureSid(_w);
-        return _w;
-      }
-      catch (e) { BF.err.report('worker.split', e); }
-    }
-    return BF.library.splitChapters(text);
+        var _op = p.op || '?';
+        var _slot = _pool[_op];
+        if (_slot && _slot.w) { try { _slot.w.terminate(); } catch (e) {} _slot.dead = true; _slot.w = null; }
+      } catch (e) {}
+      try { p.reject(new Error('Worker 任务超时（>' + (TASK_TIMEOUT / 1000) + 's）')); } catch (e) {}
+      /* 同一 op 的其余 pending 会因该 Worker 被终止而永远等不到回包，
+         逐个熬到各自 60s 超时才 reject → 用户感觉"点搜索卡一分钟"。
+         按 op 分组立即 reject 同 op 其余任务。 */
+      try { _rejectAllOp(_op, new Error('Worker 任务超时（>' + (TASK_TIMEOUT / 1000) + 's）')); } catch (e) {}
+    }, TASK_TIMEOUT);
+    return true;
   }
-  /* aiOr(aiFn, localFn)：有 key 才花配额走 AI，否则（或 AI 失败时）回退本地结果。async。 */
-  async function aiOr(aiFn, localFn) {
-    if (BF.ai.hasKey()) {
-      try { return await aiFn(); }
-      catch (e) { BF.err.report('smart.aiOr', e); }
-    }
-    return localFn ? localFn() : null;
+  function _fmtBytes(n) { return n ? BF.util.fmtBytes(n) : ''; }   /* 任务详情里 0 字节留空，不显示「0 B」 */
+  function _post(op, text, extra) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var w = _ensure(op);
+        var id = ++_seq;
+        if (!_register(id, resolve, reject, { op: op, bytes: text ? text.length : 0, detail: _fmtBytes(text ? text.length : 0) })) return;
+        w.postMessage({ id: id, op: op, text: text, ...(extra || {}) });
+      } catch (e) { reject(e); }
+    });
   }
-  /* ================= AI 分章：模型只说「在哪儿断」，正文一律本地逐字取 =================
-     让模型返回整段正文再由本地写库，丢字、改写、加空格全都无人发现；若只取
-     第 0 章（idx 默认 0）、正文还截到 12000，写库用的 __putChapters 只覆盖 0..n-1
-     不删尾章 ⇒ 一改就把整本砍成第 1 章的碎片，repairOrphans 也不会清（bookId 仍有效）。
+  function splitChaptersAsync(text, opts) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var w = _ensure('split');
+        var id = ++_seq;
+        if (!_register(id, resolve, reject, { op: 'split', bytes: text ? text.length : 0, detail: _fmtBytes(text ? text.length : 0) })) return;
+        w.postMessage({ id: id, text: text, opts: opts || {} });
+      } catch (e) { reject(e); }
+    });
+  }
+  function compressAsync(text) { return _post('compress', text); }
+  function decompressAsync(text) { return _post('decompress', text); }
+  function searchAsync(text, q) { return _post('search', text, { q: q }); }
+  function available() { return typeof Worker !== 'undefined'; }
+  function syncFallback(text, opts) { return BF.library.splitChapters(text); }
+  function poolSize() { return Object.keys(_pool).length; }
+  function pendingCount() { return Object.keys(_pending).length; }
+  /* 各 op 池的存活状态：运维台「进程」页要能区分"池已建但Worker 死了"和"池正常" */
+  function poolStatus() {
+    return POOL_OPS.map(function (op) {
+      var slot = _pool[op];
+      var live = !!(slot && slot.w && !slot.dead);
+      return { op: op, live: live, dead: !!(slot && slot.dead), built: !!slot };
+    });
+  }
+  function killAll() {   /* 供自愈/测试：主动清空并置死，下次调用重建 */
+    Object.keys(_pool).forEach(function (k) { if (_pool[k] && _pool[k].w) { try { _pool[k].w.terminate(); } catch (e) {} } _pool[k] = { w: null, dead: true }; });
+    _rejectAll(new Error('Worker 池已重置'));
+  }
+  return {
+    splitChaptersAsync: splitChaptersAsync, compressAsync: compressAsync,
+    decompressAsync: decompressAsync, searchAsync: searchAsync,
+    available: available, syncFallback: syncFallback,
+    poolSize: poolSize, pendingCount: pendingCount, killAll: killAll,
+    poolStatus: poolStatus, POOL_OPS: POOL_OPS,
+    TASK_TIMEOUT: TASK_TIMEOUT, MAX_PENDING: MAX_PENDING,
+  };
+})();
 
-     三种依据，产出的都是同一件东西：bounds（切分偏移数组），交
-     BF.library.rebuildBookChapters 落库（它已经会：清旧章、写新章、回写 meta、
-     按 sid 应用改名、_boundsIntegral 不闭合就拒绝切）：
-       anchors —— [{title, marker}]，marker 是原文里能定位的一段文字
-       ranges  —— [{title, start, end}]
-       regex   —— 一条切分正则，交给现成 _splitBounds（内含 _regexRisk 回溯防护，
-                  模型给的正则与用户自填正则走同一道闸，不新写一套）
-     红线：坐标系必须是 cleanText 之后的全书串——原始文件与清洗后不等长（零宽剥离、
-     \n{3,} 合并），按原书字数算出来的边界会被判不闭合，整本静默退化成单章。 */
-  async function _aiFullText(b) {
-    return BF.library.rebuildCleanedText(b);
+BF.bk = (function () {
+  /* 自动备份的落盘键名统一取自 BF.store.K，杜绝各处硬编码字面量导致大小写漂移。
+     键名大小写和 K 表对不上时，_snapshot 的 skip 集合排除不掉它 →
+     新备份把以往所有备份又打包进去，体积超线性膨胀直至打爆 localStorage 配额；
+     连带 clearCache 清不掉、顶栏数据状态认为无备份、
+     OPFS/工作区四处排除列表全部失效。 */
+  const AUTO_KEY = BF.store.K.AUTOBACKUPS;
+  const MAX_BACKUPS = BF.CONFIG.BACKUP_MAX;
+  /* 备份/导出需剥离的密钥（隐私过滤）—— 统一走 BF.store.PRIV_KEYS，
+     判定逻辑只能有一处：各留一份副本就会和工作区同步的 _collect 漂移成两种，
+     PIN 哈希只在一处被剔除。
+     PIN 相关（pinHash/pinSalt/pinLock/aiLock）也在此列 ——
+     PIN 哈希可被字典攻击穷举，比 API 密钥更敏感。 */
+  const PRIV_KEYS = BF.store.PRIV_KEYS || new Set(['aiApiKey', 'mimoApiKey', 'aiEndpoint', 'aiModel', 'pinHash', 'pinSalt', 'pinLock', 'aiLock']);
+  function _stripPriv(settings) {
+    if (!settings || typeof settings !== 'object') return settings;
+    const s = BF.util.clone(settings);
+    PRIV_KEYS.forEach(function (k) { delete s[k]; });
+    return BF.store.stripPresetSecrets(s);
   }
-  /* 锚点 → bounds：marker 从上一个切点往后找（天然单调）；找不到的那个点**跳过**，
-     绝不猜位置 —— 宁可少切一章，也不把正文切错。 */
-  function _boundsFromAnchors(cleaned, items) {
-    const pts = []; let from = 0; const missed = [];
-    items.forEach(function (it, k) {
-      const mk = String((it && (it.marker || it.startText || it.at)) || '').trim();
-      if (!mk) { if (k) missed.push(k); return; }
-      const p = cleaned.indexOf(mk, from);
-      if (p < 0) { missed.push(k); return; }
-      if (p > 0 && (!pts.length || p > pts[pts.length - 1].pos)) pts.push({ pos: p, title: String(it.title || '') });
-      from = p + 1;
-    });
-    return {
-      bounds: [0].concat(pts.map(function (x) { return x.pos; })).concat([cleaned.length]),
-      titles: [''].concat(pts.map(function (x) { return x.title; })).concat(['']),
-      missed: missed.length,
-    };
+
+  /* ================= 备份加密（PBKDF2 + AES-GCM，Web Crypto） =================
+     注意：Web Crypto 仅在安全上下文可用（https / localhost / file://）。
+     file:// 与现代 Chromium 的 file:// 均可用；但通过普通 http:// 内网 IP 访问时
+     crypto.subtle 为 undefined —— 此时加密导出自动降级为明文并提示，导入拒绝解密。
+     isSecureCtx 供开机提示与设置页标注用（见下）。 */
+  function _hasCrypto() { return !!(window.crypto && window.crypto.subtle); }
+  function isSecureCtx() {
+    try { return _hasCrypto(); } catch (e) { return false; }
   }
-  /* 区间 → bounds：要求首尾与长度对齐，中间留洞或互相重叠就整批拒绝（宁可不动） */
-  function _boundsFromRanges(cleaned, items) {
-    const n = cleaned.length; let prev = 0; const pts = [0]; const titles = [''];
-    for (let i = 0; i < items.length; i++) {
-      const s = Number(items[i].start), e = Number(items[i].end);
-      if (!isFinite(s) || !isFinite(e)) return { bad: '第 ' + (i + 1) + ' 段区间不是数字' };
-      if (s !== prev) return { bad: '区间不连续（第 ' + (i + 1) + ' 段起点 ' + s + '，上一段结束 ' + prev + '），会丢正文' };
-      if (e <= s || e > n) return { bad: '第 ' + (i + 1) + ' 段长度不合法' };
-      pts.push(e); titles.push(String(items[i].title || '')); prev = e;
+  /* 降级原因诊断：http(s) 且非 localhost 且无 subtle → 加密不可用，其余场景均可用 */
+  function cryptoDiagnosis() {
+    const has = isSecureCtx();
+    const proto = (location && location.protocol) || '';
+    const host = (location && location.hostname) || '';
+    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '' || proto === 'file:';
+    /* file:// 在现代 Chromium 属安全上下文，subtle 应可用；
+       若 file:// 下仍无 subtle（极老内核），要给出明确降级说明而非空字符串。 */
+    let reason = '';
+    if (!has) {
+      if (proto === 'file:') reason = '当前以 file:// 打开，但浏览器未提供 Web Crypto（需较新内核），加密备份不可用，将降级为明文';
+      else if (isLocal) reason = '当前为本地访问（' + proto + '//' + host + '），但浏览器未提供 Web Crypto，加密备份不可用，将降级为明文';
+      else reason = '当前以 ' + proto + '//' + host + ' 访问，非安全上下文（需 https 或 localhost），加密备份不可用，将降级为明文';
     }
-    if (prev !== n) return { bad: '最后一段没接到全书结尾（' + prev + ' ≠ ' + n + '），会丢正文' };
-    return { bounds: pts, titles: titles, missed: 0 };
+    return { has, proto, host, isLocal, encrypted: has, reason: reason };
   }
-  /* 从模型回复里取出 JSON 数组：容忍 ```json 围栏与前后那句「好的，以下是…」 */
-  function _parseAiJson(txt) {
-    const raw = String(txt || '');
-    /* 从第一个 [ 或 { 起做括号配对（字符串内的括号与转义都跳过），配平到哪一位就截到哪一位。
-       按最后一个 } 取最大边界时，模型在 JSON 后面附一句「以上（共 12 章）」之类的话
-       就会把尾巴一起切进解析范围，整批建议当场作废。 */
-    let start = -1;
-    for (let i = 0; i < raw.length; i++) { const c = raw.charAt(i); if (c === '[' || c === '{') { start = i; break; } }
-    if (start < 0) return null;
-    let depth = 0, inStr = false, esc = false, end = -1;
-    for (let i = start; i < raw.length; i++) {
-      const c = raw.charAt(i);
-      if (esc) { esc = false; continue; }
-      if (c === '\\') { if (inStr) esc = true; continue; }
-      if (c === '"') { inStr = !inStr; continue; }
-      if (inStr) continue;
-      if (c === '[' || c === '{') depth++;
-      else if (c === ']' || c === '}') { depth--; if (depth === 0) { end = i; break; } }
-    }
-    if (end < 0) return null;
-    try { const j = JSON.parse(raw.slice(start, end + 1)); return Array.isArray(j) ? j : (j && Array.isArray(j.chapters) ? j.chapters : null); }
-    catch (e) { BF.err.report('ai.parseJson', e); return null; }
+  function _b64(buf) {
+    const b = new Uint8Array(buf); let s = '';
+    for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s);
   }
-  async function aiSplit(bookId, opts) {
-    opts = opts || {};
-    const b = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === bookId; });
-    if (!b) return { error: '书不存在' };
-    if (!BF.ai.requireKey('AI 分章', { silent: true })) return { error: '未配置 API 密钥' };
-    const cleaned = await _aiFullText(b);
-    if (cleaned.length < 40) return { error: '正文过短，没有可切的量' };
-    const cap = (BF.CONFIG.AI_SPLIT_SAMPLE_CAP || 60000);
-    const prompt = String(BF.ai.prompts.aiSplit != null ? BF.ai.prompts.aiSplit : BF.ai._promptDefaults.aiSplit)
-      .replace(/\{\{book\}\}/g, b.title || '')
-      .replace(/\{\{content\}\}/g, cleaned.slice(0, cap))
-      .replace(/\{\{count\}\}/g, String(b.totalChapters || 1));
-    const jobId = BF.jobs.begin('AI · 分章建议《' + (b.title || '') + '》', { kind: 'io' });
-    const t0 = Date.now();
-    let out = null, gwyErr = '';
-    try {
-      out = await BF.ai.gateway.call([{ role: 'user', content: prompt }], { stream: false, signal: opts.signal, timeout: opts.timeout || 120000 });
-    } catch (e) { gwyErr = String((e && e.message) || e); }
-    finally { try { if (out) BF.jobs.end(jobId); else BF.jobs.fail(jobId, gwyErr || '没拿到内容'); } catch (e) {} }
-    if (!out || !out.content) return { error: gwyErr || '模型没返回内容' };
-    const items = _parseAiJson(out.content);
-    if (!items) return { error: '模型未按结构返回（拿不到数组），本次不改动任何章节' };
-    let plan = null, form = '';
-    const rx = items.length === 1 && items[0] && (items[0].regex || items[0].pattern);
-    if (rx) {
-      form = 'regex';
-      const sopts = { strategy: 'regex', chapterRegex: String(rx), chapterWordCount: BF.settings.get('chapterWordCount') || BF.settings.DEFAULTS.chapterWordCount, autoDetectTitle: true, mergeTocBlock: BF.settings.get('mergeTocBlock') !== false };
-      plan = { bounds: BF.library._splitBounds(cleaned, sopts), titles: [], missed: 0 };
-      if (sopts.__regexRejected) return { error: '模型给的正则被回溯防护拒绝（' + sopts.__regexRejected + '），不执行' };
-    } else if (items.length >= 2 && items.every(function (x) { return x && typeof x.start === 'number'; })) {
-      form = 'ranges'; plan = _boundsFromRanges(cleaned, items);
-    } else {
-      form = 'anchors'; plan = _boundsFromAnchors(cleaned, items);
-    }
-    if (!plan || plan.bad) return { error: (plan && plan.bad) || '拿不到可用的切分依据' };
-    if (plan.bounds.length < 3 || !BF.library._boundsIntegral(cleaned, plan.bounds)) {
-      return { error: '切分依据不能恰好铺满原文（' + form + '），为避免丢字整本不动' };
-    }
-    /* 标题走 rebuildBookChapters 的 renames（按 sid），不覆盖本地派生标题：
-       sid = stableSid(title, content)，直接改 title 会整批换 sid、标注重映射集体失效 */
-    const chapters = BF.library._buildChapters(cleaned, plan.bounds, { autoDetectTitle: true });
-    BF.library.__ensureSid(chapters);
-    const renames = {};
-    chapters.forEach(function (c, i) {
-      const t = String((plan.titles && plan.titles[i]) || '').trim();
-      if (t && c.sid != null && t !== c.title) renames[c.sid] = t;
-    });
-    /* 守恒判据用「去掉空白后的字符数」，不是原样字数合计：_buildChapters 会裁每章
-       首尾空白（与手动重新分章同一规则），拿长度硬相等会永远不通过 ——
-       全书 581 字、分章合计 573，差的 8 个全是空白，去空白后两侧同为 552。
-       真丢正文（模型漏切一段、区间留洞）时这个判据一定拦得住。 */
-    const _noWs = function (s) { return String(s).replace(/\s+/g, '').length; };
-    const joined = chapters.map(function (c) { return String(c.content || ''); }).join('');
-    return {
-      bookId: bookId, bounds: plan.bounds, renames: renames, form: form, cleaned: cleaned,
-      oldChapters: (b.totalChapters || 0), newChapters: chapters.length,
-      titles: chapters.map(function (c) { return renames[c.sid] || c.title; }),
-      conserved: _noWs(joined) === _noWs(cleaned), chars: cleaned.length, trimmed: cleaned.length - joined.length,
-      model: out.model || '', ms: Date.now() - t0, missed: plan.missed || 0,
-    };
+  function _b642u(b64) {
+    const s = atob(b64); const o = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i);
+    return o;
   }
-  /* 落库：写库前取字节级快照（与手动重新分章同一条通道）。撤销时原样放回，
-     **不经 __putChapters** —— 它会二次压缩正文 + 重发 id，标注 sid 会错乱。 */
-  async function applySplitPlan(plan, label) {
-    if (!plan || !plan.bookId) return false;
-    if (!plan.conserved) { BF.noti.error('切分未通过字数守恒校验，已拒绝写入'); return false; }
-    const bookId = plan.bookId;
-    let snap = null, snapMB = 0;
-    try {
-      /* AI 分章的撤销快照同样只要这一本书的记录本体 */
-      const recs = await BF.store.idbIndexRecords(BF.store.K.CHAPTERS, 'bk', IDBKeyRange.only(String(bookId)), { strict: true }) || [];
-      const titlesRec = await BF.store.idbGet(BF.store.K.CHAPTER_TITLES, bookId);
-      const meta = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === bookId; });
-      const bytes = recs.reduce(function (s, r) { return s + (((r.content && r.content.length) || (r.content && r.content.byteLength) || 0)); }, 0);
-      snapMB = Math.round(bytes / 1048576 * 10) / 10;
-      if (bytes <= 8 * 1048576 && meta) {
-        snap = { recs: recs, titles: titlesRec, meta: { totalChapters: meta.totalChapters, wordCount: meta.wordCount, chapterWords: meta.chapterWords, chapterBounds: meta.chapterBounds, chapterRenames: meta.chapterRenames } };
-      }
-    } catch (e) { snap = null; }
-    const _noUndo = snap ? '' : '（本书 ' + snapMB + 'MB 超撤销预算或快照不可用，未登记撤销）';
-    return BF.act.run((label || 'AI 分章') + _noUndo, function () {
-      return BF.library.rebuildBookChapters(bookId, { full: plan.cleaned, bounds: plan.bounds, renames: plan.renames });
-    }, {
-      undo: snap ? async function () {
-        const toDel = await BF.store.idbIndexKeys(BF.store.K.CHAPTERS, 'bk', IDBKeyRange.only(String(bookId)), { strict: true }) || [];
-        for (const cid of toDel) { try { await BF.store.idbDelete(BF.store.K.CHAPTERS, cid); } catch (e) { BF.err.report('aiSplit.undo.del', e); } }
-        await BF.store.idbPutAll(BF.store.K.CHAPTERS, snap.recs);
-        if (snap.titles) await BF.store.idbPutAll(BF.store.K.CHAPTER_TITLES, [snap.titles]);
-        await BF.store.mutate(BF.store.K.BOOKS_META, function (arr) {
-          const _b = (arr || []).find(function (x) { return x && x.id === bookId; });
-          if (!_b) return false;
-          Object.keys(snap.meta).forEach(function (k) { _b[k] = snap.meta[k]; });
-          return arr;
-        });
-        try { BF.reader.clearPrefetch(); } catch (e) {}
-      } : null,
-      onOk: function () { try { BF.reader.clearPrefetch(); } catch (e) {} BF.app.renderBookshelf(); },
-    });
-  }
-  /* 预览卡：AI 只出建议，**用户点确认才写库**。
-     卡片必须把「依据形态、字数守恒结论、被跳过的锚点数」如实摆出来 ——
-     这三样是判断这次建议能不能用的全部依据。 */
-  function reviewSplitPlan(plan, onApplied) {
-    if (!plan || plan.error) { BF.noti.warn('AI 分章没成功：' + ((plan && plan.error) || '未知原因')); return; }
-    const b = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === plan.bookId; }) || {};
-    const formName = { anchors: '锚点定位', ranges: '字符区间', regex: '切分正则' }[plan.form] || plan.form;
-    const rows = plan.titles.slice(0, 12).map(function (t, i) {
-      return '<li><span class="ai-plan__w">' + (plan.bounds[i + 1] - plan.bounds[i]) + ' 字</span>' +
-        BF.dom.esc(t || ('第 ' + (i + 1) + ' 章')) + '</li>';
-    }).join('');
-    BF.modal.custom('AI 分章建议',
-      '<div class="ai-plan">' +
-      '<div>《' + BF.dom.esc(b.title || '') + '》：' + plan.oldChapters + ' 章 → <b>' + plan.newChapters + '</b> 章' +
-      '（依据：' + BF.dom.esc(formName) + ' · 耗时 ' + Math.round(plan.ms / 1000) + 's）</div>' +
-      '<div>正文守恒：<b>' + (plan.conserved ? '通过' : '不通过') + '</b>（全书 ' + plan.chars + ' 字' +
-      (plan.trimmed ? '，各章首尾空白合计裁掉 ' + plan.trimmed + ' 个字符' : '') + '，正文不增不减）</div>' +
-      (plan.missed ? '<div class="ai-plan__warn">模型给的锚点有 ' + plan.missed + ' 个在原文里找不到，已跳过、不猜位置</div>' : '') +
-      '<ol class="ai-plan__list">' + rows + '</ol>' +
-      (plan.titles.length > 12 ? '<div class="ai-plan__more">… 其余 ' + (plan.titles.length - 12) + ' 章未列出</div>' : '') +
-      '<div class="ai-plan__note">确认后仍可 Ctrl+Z 撤销；不点确认不会改动任何章节。</div></div>' +
-      '<div class="dlg-foot"><button class="btn btn-sm" data-modal-cancel>不用了</button>' +
-      '<button class="btn btn-sm primary" data-modal-ok>确认分章</button></div>',
-      function (box, dismiss) {
-        box.querySelector('[data-modal-cancel]').onclick = function () { dismiss(); BF.modal.hide(); };
-        box.querySelector('[data-modal-ok]').onclick = function () {
-          dismiss(); BF.modal.hide();
-          applySplitPlan(plan, 'AI 分章').then(function (ok) { if (ok && onApplied) onApplied(); });
-        };
-      });
-  }
-  /* AI 打标签：只出建议，**写库要用户点确认**（与分章、聚会同一口径）。
-     拿到标签就直接 `_b.tags = _tags` 覆盖的话，导入增强开着时，
-     用户既没同意、也看不见，手写的标签还会被整组抹掉。 */
-  async function aiTagSuggest(bookId, opts) {
-    opts = opts || {};
-    const b = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === bookId; });
-    if (!b) return null;
-    if (!BF.ai.requireKey('AI 打标签', { silent: true })) return null;
-    let t = '';
-    try { t = (await BF.library.getChapterText(b, 0)) || ''; } catch (e) {}
-    const prompt = (BF.ai.prompts && BF.ai.prompts.aiTag || BF.ai._promptDefaults.aiTag)
-      .replace(/\{\{book\}\}/g, b.title || '')
-      .replace(/\{\{content\}\}/g, String(t).slice(0, 3000));
-    const out = await aiOr(
-      function () { return BF.ai.gateway.call([{ role: 'user', content: prompt }], { stream: false, signal: opts.signal }); },
-      function () { return null; }
+  const _PBKDF_ITER = 600000;
+  /* 迭代次数下限：新导出固定 600000，旧文件是 120000（必须继续能解）。
+     读侧只认信封里写的数，等于让文件自己决定口令派生强度 —— 改成一个数就变成可穷举档。
+     低于下限一律按下限算：真旧文件不受影响，改小的文件只会解不开（口令错误口径）。 */
+  const _PBKDF_FLOOR = 120000;
+  /* 上限同理：信封里的 iterations 由文件自己声明，只夹下限的话
+     「改成 2 亿」就能让解密按钮把页面钉死。写侧固定用 600000，合法备份碰不到这条线。 */
+  const _PBKDF_CEIL = 2000000;
+  async function _deriveKey(pass, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: salt, iterations: Math.min(_PBKDF_CEIL, Math.max(_PBKDF_FLOOR, Number(iter) || _PBKDF_ITER)), hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
     );
-    if (!out || !out.content) return null;
-    const tags = String(out.content).replace(/[\[\]"']/g, '').split(/[,，、]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5);
-    return tags.length ? { bookId: bookId, title: b.title || '', tags: tags } : null;
   }
-  /* 写库：合并而非覆盖（原有标签是用户自己写的），撤销走快照 */
-  function applyTags(sug, label) {
-    if (!sug || !sug.tags || !sug.tags.length) return Promise.resolve(false);
-    const before = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === sug.bookId; }) || {};
-    const snap = (before.tags || []).slice();
-    return BF.act.run(label || 'AI 打标签', function () {
-      return BF.store.mutate(BF.store.K.BOOKS_META, function (arr) {
-        const _b = (arr || []).find(function (x) { return x && x.id === sug.bookId; });
-        if (!_b) return false;
-        _b.tags = Array.from(new Set((snap || []).concat(sug.tags)));
-        return arr;
-      });
-    }, {
-      undo: function () {
-        BF.store.mutate(BF.store.K.BOOKS_META, function (arr) {
-          const _b = (arr || []).find(function (x) { return x && x.id === sug.bookId; });
-          if (!_b) return false;
-          _b.tags = snap;
-          return arr;
-        });
-        BF.app.renderBookshelf();
-      },
-      onOk: function () { BF.app.renderBookshelf(); },
-    });
+  async function _encryptJSON(obj, pass) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await _deriveKey(pass, salt);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { encrypted: true, v: 1, kdf: 'PBKDF2', iterations: _PBKDF_ITER, salt: _b64(salt), iv: _b64(iv), ct: _b64(ct) };
   }
-  /* 建议确认卡：摆出「原来有什么、要新增什么」，不点确认一个字都不写 */
-  function reviewTagSuggestion(sug, onApplied) {
-    if (!sug) { BF.noti.warn('AI 没给出可用的标签建议'); return; }
-    const cur = ((BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (x) { return x && x.id === sug.bookId; }) || {}).tags || [];
-    const adds = sug.tags.filter(function (t) { return cur.indexOf(t) < 0; });
-    BF.modal.custom('AI 标签建议',
-      '<div class="ai-plan">' +
-      '<div>《' + BF.dom.esc(sug.title || '') + '》</div>' +
-      '<div>现有标签：' + (cur.length ? BF.dom.esc(cur.join('、')) : '（无）') + '</div>' +
-      '<div>建议新增：<b>' + BF.dom.esc(adds.length ? adds.join('、') : '（全是已有的）') + '</b></div>' +
-      '<div class="ai-plan__note">只新增、不覆盖你手写的标签；确认后仍可 Ctrl+Z 撤销。</div></div>' +
-      '<div class="dlg-foot"><button class="btn btn-sm" data-modal-cancel>不用了</button>' +
-      '<button class="btn btn-sm primary" data-modal-ok' + (adds.length ? '' : ' disabled') + '>应用标签</button></div>',
-      function (box, dismiss) {
-        box.querySelector('[data-modal-cancel]').onclick = function () { dismiss(); BF.modal.hide(); };
-        box.querySelector('[data-modal-ok]').onclick = function () {
-          dismiss(); BF.modal.hide();
-          applyTags({ bookId: sug.bookId, tags: adds }).then(function (ok) { if (ok && onApplied) onApplied(); });
-        };
-      });
-  }
-  /* 兼容旧调用点：aiTag 现在等于「出建议 + 暂存 + 通知」，绝不自动写库 */
-  async function aiTag(bookId, opts) {
-    const sug = await aiTagSuggest(bookId, opts);
-    if (sug) { BF.smart._pendingTag = sug; BF.noti.info('AI 给了标签建议：' + sug.tags.join('、') + '（还没应用）', { action: { label: '查看建议', run: function () { reviewTagSuggestion(sug); } } }); }
-    return sug ? sug.tags : null;
+  async function _decryptJSON(env, pass) {
+    /* N3a：迭代次数取信封记录值，兼容旧备份（老文件 120000 仍可读）；新导出固定 600000 */
+    const key = await _deriveKey(pass, _b642u(env.salt), env.iterations || _PBKDF_ITER);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _b642u(env.iv) }, key, _b642u(env.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
   }
 
-  /* ---------- AI 智能聚会：把书按氛围/主题聚成一组组的建议 ----------
-     模型只给「组名 + 成员 id + 一句理由」，正文一个字都不搬运；
-     成员 id 一律本地校验（不存在的 id 直接丢，不猜是哪本书）。 */
-  async function aiGather(opts) {
-    opts = opts || {};
-    const all = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).filter(function (b) { return b && b.id; });
-    const scope = (opts.bookIds && opts.bookIds.length)
-      ? all.filter(function (b) { return opts.bookIds.indexOf(b.id) >= 0; }) : all;
-    if (scope.length < 2) { BF.noti.warn('至少两本书才谈得上「聚会」；先导入几本'); return { error: '范围太小' }; }
-    if (!BF.ai.requireKey('AI 聚会', { silent: true })) return { error: '未配置 AI 端点' };
-    /* 取材：书名 + 作者 + 已有标签 + 全书摘要（有就用），没有摘要就只靠书名标签——
-       「AI 相关一律先出建议」：取材不够就让它少分几组，而不是编。 */
-    const rows = scope.map(function (b) {
-      return { id: b.id, title: b.title || '', author: b.author || '', tags: b.tags || [], summary: String(b.summary || '').slice(0, 120) };
-    });
-    const prompt = String(BF.ai.prompts.aiGather || BF.ai._promptDefaults.aiGather)
-      .replace(/\{\{count\}\}/g, String(rows.length))
-      .replace(/\{\{hint\}\}/g, String(opts.question || '').trim() || '（用户没特别说，按内容与氛围自然聚）')
-      .replace(/\{\{books\}\}/g, JSON.stringify(rows).slice(0, 12000));
-    let parsed;
+  /* 数据摘要：全库只此一处实现（备份写入 / 恢复校验 / OPFS 快照同源）。
+     各写一份必然漂移 —— 一处改了另一处还按旧算法校验，健康的备份会被判成损坏。
+     FNV-1a，不依赖 Web Crypto，file:// 下也能用；只检出意外损坏，不抗篡改。 */
+  function _ckSum(data) {
+    let _h = 0x811c9dc5;
+    const _s = JSON.stringify(data || {});
+    for (let _i = 0; _i < _s.length; _i++) { _h ^= _s.charCodeAt(_i); _h = Math.imul(_h, 0x01000193) >>> 0; }
+    return _h.toString(36);
+  }
+  /* SHA-256 强校验（轮12）：FNV-1a 只检出意外损坏、不抗篡改；加密备份尤其该带一个
+     可对外核对的强摘要。用 Web Crypto，file:// 下无 subtle 时返回 null 并保留旧 checksum
+     路径（向后兼容：老备份只有 checksum，新备份两者都有）。摘要对 data 序列化串求值，
+     与 _ckSum 同一口径——恢复侧核对的是同一份数据。 */
+  async function _sha256(data) {
+    if (!_hasCrypto()) return null;
     try {
-      parsed = await BF.ai.structured([{ role: 'user', content: prompt }], {
-        type: 'object',
-        properties: { groups: { type: 'array', items: { type: 'object', properties: {
-          name: { type: 'string' }, bookIds: { type: 'array', items: { type: 'string' } }, why: { type: 'string' } },
-          required: ['name', 'bookIds'] } } },
-        required: ['groups'],
-      }, { desc: '把给出的书按主题/氛围聚会', signal: opts.signal });
-    } catch (e) {
-      BF.err.report('aiGather', e);
-      BF.noti.warn('AI 聚会没成功：' + String(e && e.message || e));
-      return { error: String(e && e.message || e) };
+      const bytes = new TextEncoder().encode(JSON.stringify(data || {}));
+      const dig = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.prototype.map.call(new Uint8Array(dig), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    } catch (e) { BF.err.report('bk.sha256', e); return null; }
+  }
+  async function _snapshot(opts) {
+    /* 默认剥离密钥 —— 自动备份也走剥离，防备份文件明文落密钥/PIN。
+       withSecrets === true 时保留（仅限用户显式「导出含密钥」迁移场景）。 */
+    const withSecrets = !!(opts && opts.withSecrets);
+    /* 收集全部 LS 数据（排除 corrupt/log 避免膨胀） */
+    const out = { version: 2, at: Date.now(), type: 'full', data: {}, idb: {} };
+    const skip = new Set([BF.store.K.CORRUPT, BF.store.K.LOG, BF.store.K.AUTOBACKUPS, BF.store.K.DSL_LOG]);
+    for (const k of BF.store.lsKeys()) {
+      if (skip.has(k)) continue;
+      out.data[k] = BF.store.lsGet(k, null);
     }
-    const valid = new Set(rows.map(function (r) { return r.id; }));
-    const byId = {};
-    rows.forEach(function (r) { byId[r.id] = r; });
-    const nameOf = {};
-    BF.shelf.groups().forEach(function (g) { nameOf[g.name] = g.id; });
-    const raw = Array.isArray(parsed) ? parsed : (parsed && parsed.groups);
-    const groups = (Array.isArray(raw) ? raw : []).map(function (g) {
-      const ids = (g && Array.isArray(g.bookIds) ? g.bookIds : []).filter(function (x) { return valid.has(x); });
-      return { name: String((g && g.name) || '').trim().slice(0, 20), ids: ids, why: String((g && g.why) || '').trim().slice(0, 120), existing: !!nameOf[String((g && g.name) || '').trim()] };
-    }).filter(function (g) { return g.name && g.ids.length >= 2; });
-    if (!groups.length) { BF.noti.warn('模型没给出可用的组（组名或成员不合规）'); return { error: '返回不合规' }; }
-    const plan = { scope: rows.length, groups: groups, byId: byId };
-    reviewGather(plan);
-    return plan;
+    /* 默认剥离 settings 里的密钥/PIN；恢复后需重填（自动备份的语义是「数据可恢复」，密钥随时可重新输入） */
+    if (!withSecrets && out.data[BF.store.K.SETTINGS]) {
+      out.data[BF.store.K.SETTINGS] = _stripPriv(out.data[BF.store.K.SETTINGS]);
+    }
+    /* 备份 IDB 章节正文 + 标题，避免换机/清站点数据恢复出空书架。
+       读不到正文时不能只留一个 idb:null 就走：备份清单上它和「这本书真没有正文」长得一样，
+       而两者语义完全相反。打一个显式标记，恢复侧据此拒绝落盘 —— 恢复一份没抓到正文的备份，
+       书架会指向本机读不到的正文，残留清理下一轮就把这些没归属的正文当垃圾删掉。 */
+    try {
+      out.idb.chapters = await BF.store.idbGetAll(BF.store.K.CHAPTERS, { strict: true });
+      out.idb.chapter_titles = await BF.store.idbGetAll(BF.store.K.CHAPTER_TITLES, { strict: true });
+    } catch (e) { BF.err.report('bk.snapshot.idb', e); out.idb = null; out.idbFailed = true; }
+    /* 阶段3a：备份内容校验和。恢复前校验 data 摘要，能检出「备份写入中途损坏 /
+       localStorage 被外部篡改 / 多标签并发覆盖」造成的脏数据，避免恢复出坏状态。
+       用简单 FNV-1a 哈希（不依赖 Web Crypto，file:// 下也可用），对 data 序列化串求值。 */
+    try { out.checksum = _ckSum(out.data); } catch (e) { out.checksum = null; }
+    /* 轮12：追加 SHA-256 强摘要（异步），与 FNV checksum 并存。
+       不可用时留空，恢复侧回退到 checksum 核对——老备份与新备份都能读。 */
+    out.sha256 = await _sha256(out.data);
+    return out;
   }
-  function reviewGather(plan, onApplied) {
-    BF.modal.custom('AI 聚会建议',
-      '<div class="ai-plan">' +
-      '<div>范围 ' + plan.scope + ' 本，模型聚出 <b>' + plan.groups.length + '</b> 组。确认后才会建组并放书。</div>' +
-      '<div class="grp-pick__list">' + plan.groups.map(function (g, i) {
-        return '<label class="grp-row"><input type="checkbox" data-gh="' + i + '" checked>' +
-          '<span class="grp-row__n">' + BF.dom.esc(g.name) + (g.existing ? '（已有同名组）' : '') + '</span>' +
-          '<span class="grp-row__c">' + g.ids.length + ' 本</span></label>' +
-          '<div class="grp-pick__tip">' + g.ids.map(function (id) { return BF.dom.esc((plan.byId[id] || {}).title || '?'); }).join('、') +
-          (g.why ? '<br>理由：' + BF.dom.esc(g.why) : '') + '</div>';
-      }).join('') + '</div>' +
-      '<div class="ai-plan__note">同名组不重复建，直接往现有组里放书；不点确认不会改动任何东西。</div></div>' +
-      '<div class="dlg-foot"><button class="btn btn-sm" data-modal-cancel>不用了</button>' +
-      '<button class="btn btn-sm primary" data-modal-ok>全部应用</button></div>',
-      function (box, dismiss) {
-        box.querySelector('[data-modal-cancel]').onclick = function () { dismiss(); BF.modal.hide(); };
-        box.querySelector('[data-modal-ok]').onclick = function () {
-          const picked = Array.prototype.slice.call(box.querySelectorAll('[data-gh]:checked')).map(function (el) { return +el.dataset.gh; });
-          dismiss(); BF.modal.hide();
-          applyGather(plan, picked).then(function (ok) { if (ok && onApplied) onApplied(); });
-        };
+  /* 内联整份的体积上限（序列化后的字符数）。
+     没有 OPFS 时（隐私模式 / 旧内核 / 非安全上下文）备份只能内联进 localStorage，
+     而一本 1MB 的书内联后约 4.1M 字符（UTF-16 约 8.3MB）——LS 总共才 5MB，
+     一次自动备份就能把配额顶到 83%，随后 books_meta / highlights 的正常写入连环失败，
+     驱逐阶梯还会顺手删掉运行日志去给它腾地方。
+     超上限就只出声、不落这份备份：正文本来就在 IDB 里，
+     内联一份进不下的副本既救不了数据，又会把可用空间吃光。 */
+  const AUTO_INLINE_MAX_CHARS = 256 * 1024;
+  let _autoSkipNoticed = false;
+  async function _saveAuto(bk) {
+    /* 优先把整本快照写进 OPFS（不把全本正文内联进 LS 的 autobackups 键）。
+       OPFS 不可用或写入失败 → 回退内联整份（沿用旧行为，绝不丢数据）。 */
+    let _entry = bk;        // 默认内联整份
+    let _wroteName = null;  // 本次实际写进 OPFS 的文件名（清单降级/失败时要回收，避免孤儿）
+    try {
+      if (BF.snap) {
+        const _name = (bk.at || Date.now()) + '.bfbak';
+        const _w = await BF.snap.write('auto', 'full', _name, JSON.stringify(bk));
+        if (_w && _w.ok) {
+          _wroteName = _name;
+          _entry = { file: _name, at: bk.at, type: bk.type || 'auto', version: bk.version, checksum: bk.checksum, books: (bk.data && Object.keys(bk.data).length) || 0 };
+        }
+      }
+    } catch (e) { _entry = bk; }
+    if (_entry === bk) {
+      let _chars = 0;
+      try { _chars = JSON.stringify(bk).length; } catch (e) { _chars = Infinity; }
+      if (_chars > AUTO_INLINE_MAX_CHARS) {
+        if (!_autoSkipNoticed) {
+          _autoSkipNoticed = true;
+          BF.noti.warn('自动备份体积过大（全库约 ' + Math.round(_chars / 1024) + 'K 字符），本次已跳过', {
+            action: { label: '改用导出备份', run: function () { try { BF.base && BF.base.open('backup'); } catch (e) {} } },
+          });
+        }
+        BF.log && BF.log.warn('自动备份跳过：无 OPFS 可写，全库快照 ' + _chars + ' 字符超过内联上限 ' + AUTO_INLINE_MAX_CHARS);
+        return 0;
+      }
+    }
+    let list = BF.store.lsGet(AUTO_KEY, []);
+    list.unshift(_entry);
+    /* 轮转挤掉最旧的几份时，它们的 OPFS 文件要一起删：清单里没有条目之后，
+       那个 .bfbak 就再没有入口，只会一直占着磁盘（手动删除走 delAt，那条同口径）。
+       次序必须先清单后文件：先删文件的话，一旦清单没能落盘，留下的清单就指向
+       已经不存在的 .bfbak —— 条目看着在、点开是坏的。溢出项这里先只从内存
+       清单摘掉，等写成功再删文件。 */
+    const _overflow = list.length > MAX_BACKUPS ? list.slice(MAX_BACKUPS) : [];
+    if (list.length > MAX_BACKUPS) list.length = MAX_BACKUPS;
+    const _dropFiles = function (arr) {
+      if (!BF.snap) return;
+      arr.forEach(function (x) {
+        if (x && x.file) { try { BF.snap.remove('auto', 'full', x.file); } catch (e) { BF.err.report('bk.rotate.remove', e); } }
+      });
+    };
+    /* 写入失败必须显式处理：lsSet 在配额耗尽时返回 false 而不抛异常。
+       丢弃返回值就会照常弹「已生成自动备份」，用户以为有备份、实则静默丢失，
+       且满额的备份块会挤占配额，连带 books_meta/highlights 的正常写入一并失败。
+       降级要分级并检查每级返回值：全量写入失败先试保留最近 2 份，
+       再试仅保留最新 1 份；连单份都写不下即「单份备份超配额」（本书太大），
+       提示改用导出备份，不让用户到「基地」空转清理。
+       每级写成功后，被这一级挤掉的条目文件一并删——不删就是孤儿。 */
+    if (BF.store.lsSet(AUTO_KEY, list)) { _dropFiles(_overflow); return list.length; }
+    if (BF.store.lsSet(AUTO_KEY, list.slice(0, 2))) {
+      _dropFiles(_overflow.concat(list.slice(2)));
+      BF.noti.error('自动备份失败：存储空间已满。已保留最近 2 份，请到「基地」清理空间或关闭自动备份');
+      return 0;
+    }
+    if (BF.store.lsSet(AUTO_KEY, [bk])) {
+      _dropFiles(_overflow.concat(list.slice(1)));
+      /* 降级成内联 [bk] 后，清单里已无 _wroteName 的入口；本次刚写进 OPFS 的
+         .bfbak 就成了没有清单指向的孤儿，只增不减。这里一并回收。 */
+      if (_wroteName && BF.snap) { try { BF.snap.remove('auto', 'full', _wroteName); } catch (e) { BF.err.report('bk.orphan.remove', e); } }
+      BF.noti.error('自动备份失败：存储空间已满。已保留最近 1 份，请到「基地」清理空间或关闭自动备份');
+      return 0;
+    }
+    /* 三处出口全写失败：本次 OPFS 快照同样没有清单入口，回收避免孤儿。 */
+    if (_wroteName && BF.snap) { try { BF.snap.remove('auto', 'full', _wroteName); } catch (e) { BF.err.report('bk.orphan.remove', e); } }
+    BF.noti.error('本书太大，自动备份已不可用，请用导出备份');
+    BF.log && BF.log.warn('自动备份：单份备份超配额（本书太大），自动备份不可用，请用导出备份');
+    return 0;
+  }
+  async function autoNow(label) {
+    const bk = await _snapshot();
+    bk.type = 'auto';
+    /* 备份命名标签（轮12）：用户可给这次备份起个易认的名字（如「换机前」「大整理前」）。
+       只存 clean 后的短标签（≤24 字），不存 HTML——历史列表会 esc 后再渲染。 */
+    if (label != null) {
+      const _lb = String(label).replace(/[<>\r\n]/g, '').trim().slice(0, 24);
+      if (_lb) bk.label = _lb;
+    }
+    const n = await _saveAuto(bk);
+    if (!n) return bk;   /* _saveAuto 已自行报错并降级，不再叠一条「成功」 */
+    /* 自动备份落 LS 后异步副本写 IDB（分层：大体积备份正文进 IDB 减轻 LS 压力；LS 仍为主路径） */
+    try { _syncAutoToIdb(); } catch (e) {}
+    /* 备份完成带「查看备份」下一步 */
+    const _act = (BF.next && BF.next.afterBackup) ? BF.next.afterBackup() : {};
+    BF.noti.success('已生成自动备份（第 ' + n + ' 份）', _act);
+    return bk;
+  }
+  function list() { return BF.store.lsGet(AUTO_KEY, []); }
+  /* 自动备份双写 IDB（分层）。LS 仍是主读取路径，IDB 存副本 + 异步读取通道。
+     后续可将主读取切到 IDB 彻底迁出 LS（需配合自愈等同步读取点改造）。 */
+  function _syncAutoToIdb() {
+    try { BF.store.idbKeyPut(AUTO_KEY, BF.store.lsGet(AUTO_KEY, [])).catch(function () {}); } catch (e) { BF.err.report('backup.autoToIdb', e); }
+  }
+  /* 备份列表异步读取（优先 IDB 副本、回退 LS）。供主读取切换/跨标签同步刷新使用。 */
+  async function listAsync() {
+    try { const v = await BF.store.idbKeyGet(AUTO_KEY); if (v != null) return v; } catch (e) { BF.log && BF.log.warn('storage.自动备份读取失败：' + (e && e.message)); }
+    return BF.store.lsGet(AUTO_KEY, []);
+  }
+  async function restoreAt(i) {
+    const list = BF.store.lsGet(AUTO_KEY, []);
+    let bk = list[i];
+    if (!bk) { BF.noti.warn('备份不存在'); return; }
+    /* 新拓扑：清单里可能是 OPFS 文件清单（bk.file），需先读回实际快照 */
+    if (bk.file) {
+      try {
+        const _txt = await BF.snap.read('auto', 'full', bk.file);
+        if (_txt == null) throw new Error('snap.read null');
+        bk = JSON.parse(_txt);
+      } catch (e) {
+        BF.err.report('backup.restore.readFile', e);
+        if (bk.data == null) { BF.noti.error('备份文件读取失败，且无可回退的内联数据'); return; }
+        /* 否则保留 bk（内含内联 data 的极端兼容场景），继续走内联恢复 */
+      }
+    }
+    BF.ask.confirm({ title: '恢复备份', body: '确定恢复这份备份？当前数据将被覆盖。', confirmText: '恢复', danger: 2, op: 'backup.restore' })
+      .then(async function (ok) {
+        if (ok) { const r = await _apply(bk); if (r !== false) BF.noti.success('已恢复备份'); }
       });
   }
-  async function applyGather(plan, picked) {
-    const chosen = (picked || plan.groups.map(function (g, i) { return i; })).map(function (i) { return plan.groups[i]; }).filter(Boolean);
-    if (!chosen.length) { BF.noti.info('一组都没勾，什么都没改'); return false; }
-    const snap = { g: BF.store.lsGetArray(BF.store.K.SHELF_GROUPS, []), i: BF.store.lsGet(BF.store.K.SHELF_ITEMS, {}) };
-    /* act.run 的 fn 同步返回 Promise，撤销栈据此把「归零」登记成可回退的一步 */
-    return BF.act.run('AI 聚会落组', function () {
-      return (async function () {
-        let made = 0;
-        for (let k = 0; k < chosen.length; k++) {
-          const g = chosen[k];
-          let id = (BF.shelf.groups().find(function (x) { return x.name === g.name; }) || {}).id;
-          if (!id) { const created = await BF.shelf.create(g.name); id = created.id; made++; }
-          await BF.shelf.applyDiff(g.ids, [id], []);
-        }
-        return { made: made, groups: chosen.length };
-      })();
-    }, {
-      detail: chosen.length + ' 组',
-      undo: function () {
-        BF.store.lsSet(BF.store.K.SHELF_GROUPS, snap.g);
-        BF.store.lsSet(BF.store.K.SHELF_ITEMS, snap.i);
-        BF.app.renderBookshelf();
-      },
-      onOk: function () { BF.app.renderBookshelf(); },
+  function delAt(i) {
+    const list = BF.store.lsGet(AUTO_KEY, []);
+    if (!list[i]) return;
+    const _ent = list[i];
+    /* 新拓扑：清单项指向 OPFS 文件时要一并清掉文件，避免孤儿。
+       文件必须等清单写成功之后再删：反过来的话清单写失败，
+       留在盘上的条目就指着已经不存在的 .bfbak —— 看着在、点开是坏的。 */
+    list.splice(i, 1);
+    /* lsSet 在配额耗尽时返回 false 而不抛异常，
+       删除必须按返回值门控：丢弃返回值会把
+       删除失败报成成功，失败时降级报错。 */
+    if (!BF.store.lsSet(AUTO_KEY, list)) {
+      BF.noti.error('删除备份失败：存储空间不足');
+      return;
+    }
+    if (_ent && _ent.file) { try { BF.snap.remove('auto', 'full', _ent.file); } catch (e) { BF.err.report('bk.del.remove', e); } }
+    BF.noti.success('已删除备份');
+    try { _syncAutoToIdb(); } catch (e) {}
+  }
+  /* 恢复落地前的键集合清理：保留备份列表自身、损坏隔离区、运行日志。
+     AUTO_KEY 一律走常量比较，避免大小写漂移。
+     回滚点只存内存（见 _apply），不跨标签页存活，因此不为它保留键；
+     含密钥（withSecrets:true）的回滚点一律不得明文落盘 localStorage。 */
+  function _wipeForRestore() {
+    const keep = new Set([AUTO_KEY, BF.store.K.CORRUPT, BF.store.K.LOG]);
+    for (const k of BF.store.lsKeys()) {
+      if (keep.has(k)) continue;
+      BF.store.lsRemove(k);
+    }
+  }
+  /* 旧格式显式迁移分支：version<2 的备份没有校验和，
+     无法做完整性自检。独立分支 + 显式询问（不静默放行、
+     不静默拒绝），用户确认后才按当前格式迁移写入。 */
+  function _askMigrate(bk) {
+    return new Promise(function (res) {
+      try {
+        BF.ask.confirm({
+          title: '旧版备份迁移',
+          body: '这份备份是旧版格式（v' + (bk.version || 1) + '），没有校验和，无法做完整性自检。迁移会按当前格式重写数据。确定迁移这份旧备份？',
+          danger: 2, scope: 'session', op: 'bk.migrate'
+        }).then(function (ok) { res(ok === true); }).catch(function () { res(false); });
+      } catch (e) {
+        /* 询问框架不可用时保守拒绝 */
+        BF.noti.error('备份缺少校验和，完整性自检未通过，已取消恢复');
+        res(false);
+      }
     });
   }
-  async function importEnrich(bookId) {
-    if (!BF.settings.get('aiImportEnhance') || !BF.ai.requireKey('导入增强', { silent: true })) return false;
-    const books = BF.store.lsGetArray(BF.store.K.BOOKS_META, []);
-    const b = books.find(function (x) { return x && x.id === bookId; });
-    if (!b) return false;
-    try {
-      const total = b.totalChapters || 0;
-      const sampleN = Math.min(total, 8);
-      let sample = '';
-      for (let i = 0; i < sampleN; i++) {
-        try { const t = await BF.library.getChapterText(b, i); if (t) sample += '【第' + (i + 1) + '章】\n' + String(t).slice(0, 1200) + '\n\n'; } catch (_) {}
-      }
-      /* 摘要与标签各自独立回退（走 aiOr）：两个 AI 调用串在同一个 try 里时，
-         标签请求失败会连带把已拿到的摘要一起丢掉 —— 用户表现为「AI 增强没反应」，
-         实际已经花了配额拿到一半。分开后，标签失败时摘要仍然写回。 */
-      /* 摘要与标签提示词读提示词注册表，不在这里内联抄文案：
-         用户在提示词预设里改了「全书摘要」「AI 主题标签」，导入增强要跟着变；
-         字数也不能由文案硬顶，要由档位设置决定。占位符按本书与当前档位就地填充。 */
-      const _lvlWords = BF.CONFIG.AI_SUMMARY_LEVEL_WORDS[BF.settings.get('aiSummaryLevel') || 'standard'] || '150';
-      const sumOut = await aiOr(
-        function () {
-          const _p = String(BF.ai.prompts.summaryBook)
-            .replace(/\{\{book\}\}/g, b.title || '')
-            .replace(/\{\{level\}\}/g, _lvlWords);
-          return BF.ai.gateway.call([{ role: 'user', content: _p + '\n\n' + sample.slice(0, 8000) }], { stream: false });
-        },
-        function () { return null; }
-      );
-      if (sumOut && sumOut.content) b.summary = String(sumOut.content).slice(0, 600);
-      /* 标签只出建议、不写库：AI 相关写操作一律要用户点头。
-         直接 `b.tags = _t.slice()` 会覆盖用户手写的标签；
-         兜底若挂在 `if (!_tagDone)` 上，**关着「AI 自动打标签」也会发一次请求并写标签**，
-         开关根本不管用。整块由 aiAutoTag 一处决定，且只走 aiTag 的建议通道。 */
-      if (BF.settings.get('aiAutoTag')) {
-        try { await aiTag(bookId, {}); } catch (e) { BF.log.info('AI 标签建议未产出：' + String(e && e.message || e)); }
-      }
-      /* AI 分章不写回正文 —— 把模型返回的正文直接 __putChapters 落库，
-         既丢字又砍书。只出建议：吐司带一个动作进预览卡，用户按「确认分章」
-         才走快照 + 写库；吐司过期后书卡「菜单 → AI 分章」也还能进同一张卡。 */
-      if (BF.settings.get('aiAutoSplit')) {
-        try {
-          const _plan = await aiSplit(bookId, {});
-          if (_plan && _plan.error) BF.log.info('AI 分章未产出建议：' + _plan.error);
-          else if (_plan) {
-            BF.smart._pendingSplit = _plan;
-            BF.noti.info('AI 给了分章建议：' + _plan.oldChapters + ' 章 → ' + _plan.newChapters + ' 章（还没应用）', {
-              action: { label: '查看建议', run: function () { reviewSplitPlan(_plan); } },
-            });
-          }
-        } catch (e) { BF.err.report('importEnrich.aiSplit', e); }
-      }
-      /* 逐字段合并：b 是本函数开头 lsGet 的快照，而本函数跨多次 await（取章节文本 → AI 摘要
-         → AI 标签 → AI 分章），期间用户完全可能在书架上改标题/作者/收藏/置顶，
-         整体替换会把这些改动静默回滚。回调内重新 find 到最新记录，只写回本函数
-         真正产出的字段（summary）。tags / totalChapters 本函数一个都不产出
-         （标签与分章现在都只出建议、由用户确认），把开头的快照再写回去只会
-         在用户中途手改标签、手动重新分章时把那些改动回滚成旧值。 */
-      const _hasSummary = !!(sumOut && sumOut.content);
-      await BF.store.mutate(BF.store.K.BOOKS_META, function (arr) {
-        arr = arr || [];
-        const _b = arr.find(function (x) { return x && x.id === bookId; });
-        if (!_b) return false;
-        if (_hasSummary) _b.summary = String(sumOut.content).slice(0, 600);
-        return arr;
-      });
-      return !!(b.summary || (b.tags && b.tags.length));
-    } catch (e) { BF.err.report('smart.importEnrich', e); }
-    return false;
+  /* 备份里的「安全配置」清单：恢复是逐键直写，这一族键跟着备份走就等于
+     把锁、AI 出口、通知静音、脚本权限档位一起换掉。校验和是 FNV-1a（注释自己写明
+     不抗篡改），拦不住改过值的备份，所以落盘前把差异列出来问一次。
+     只列名字与去向，不打印值（接口地址这类非敏感项给主机名，便于判断是不是自己填的）。 */
+  const SECURITY_LABELS = {
+    pinLock: '启动锁', pinHash: '启动锁口令', pinSalt: '启动锁盐', aiLock: 'AI 锁',
+    aiProvider: 'AI 服务商', aiEndpoint: 'AI 接口地址', aiModel: 'AI 默认模型',
+    aiProxyBase: 'AI 转发地址', aiTransport: 'AI 传输方式', proxy: '本机代理',
+    aiPresets: 'AI 配置预设', notiMute: '通知免打扰', autoBackup: '自动备份',
+    garbleBlock: '乱码拦截', dsl_selfxss_ack: '终端首开警告', edgeToken: 'Edge 凭据', edgeSecVer: 'Edge 版本号',
+    keyReveal: '密钥显示策略',
+  };
+  const SECURITY_LS_LABELS = { dsl_perm: '脚本权限档位', dsl_perm_granted: '脚本授权时间' };
+  function _secCmp(cur, next, key, dflt) {
+    const has = (o) => o && Object.prototype.hasOwnProperty.call(o, key) && o[key] !== undefined && o[key] !== null;
+    const a = has(cur) ? cur[key] : dflt;
+    const b = has(next) ? next[key] : dflt;
+    const j = (v) => { try { return JSON.stringify(v === undefined ? null : v); } catch (e) { return String(v); } };
+    if (j(a) === j(b)) return null;
+    const host = (v) => { try { return typeof v === 'string' && /^https?:/.test(v) ? new URL(v).host : v; } catch (e) { return v; } };
+    const show = (v) => v === undefined || v === null || v === '' ? '未设置' : String(host(v)).slice(0, 40);
+    return key + '：' + show(a) + ' → ' + show(b);
   }
-  /* aiSplit 现在返回「建议计划」而不是章节数组：{bounds, renames, conserved, …} 或 {error}。
-     _pendingSplit 暂存最近一次未确认的建议，吐司过期后书卡「菜单 → AI 分章」还能进同一张预览卡。 */
-  return { chapters: chapters, aiOr: aiOr, importEnrich: importEnrich, aiSplit: aiSplit, aiTag: aiTag,
-    aiTagSuggest: aiTagSuggest, applyTags: applyTags, reviewTagSuggestion: reviewTagSuggestion,
-    aiGather: aiGather, applyGather: applyGather, reviewGather: reviewGather,
-    applySplitPlan: applySplitPlan, reviewSplitPlan: reviewSplitPlan, _pendingSplit: null, _pendingTag: null };
+  function _securityDiff(data) {
+    const out = [];
+    const D = (BF.settings && BF.settings.DEFAULTS) || {};
+    const cur = (BF.settings && BF.settings.all) ? BF.settings.all() : {};
+    let next = {};
+    try { next = BF.util.clone(data[BF.store.K.SETTINGS] || {}) || {}; } catch (e) { next = {}; }
+    for (const k in SECURITY_LABELS) {
+      const line = _secCmp(cur, next, k, D[k]);
+      if (line) out.push(SECURITY_LABELS[k] + '（' + line + '）');
+    }
+    for (const k in SECURITY_LS_LABELS) {
+      const line = _secCmp({}, data, k, BF.store.lsGet(k, null));
+      if (line) out.push(SECURITY_LS_LABELS[k] + '（' + line + '）');
+    }
+    return out;
+  }
+  /* 恢复前把安全配置的变动摊开问一次：拒绝就什么都不写（此时还没清空，回滚点也没必要）。
+     条数直接写进文案：这份清单是这里自己算出来的，不是经 verify 从数据层取的，
+     套 {n} 占位符只会在框里留下字面量（占位符由框架在核实通过后才替换）。 */
+  async function _askSecurityDiff(data) {
+    const lines = _securityDiff(data || {});
+    if (!lines.length) return true;
+    const shown = lines.slice(0, 8).map(function (s) { return BF.dom.esc(s); }).join('<br/>') +
+      (lines.length > 8 ? '<br/>……共 ' + lines.length + ' 项' : '');
+    try {
+      return await BF.ask.confirm({
+        title: '这份备份还会改动安全相关设置',
+        body: '除书籍与笔记外，恢复将写入 ' + lines.length + ' 项安全设置：<br/>' + shown +
+          '<br/><br/>如果这份备份不是你自己的，建议先取消，改用「导入书籍文件」只拿正文。',
+        confirmText: '连同安全设置一起恢复', danger: 3, op: 'bk.apply.security',
+      }) === true;
+    } catch (e) {
+      /* 询问框架不可用时保守拒绝：安全配置的变动没被看过就不落盘 */
+      BF.log && BF.log.warn('备份安全配置确认不可用，已取消恢复：' + ((e && e.message) || e));
+      return false;
+    }
+  }
+  /* 这份备份声称书架上有几本 —— 用来判断「正文缺席」到底有没有代价。
+     空书架的备份没有正文本来就是对的，不该拦。 */
+  function _backupShelfCount(data) {
+    try {
+      const arr = (data || {})[BF.store.K.BOOKS_META];
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch (e) { return 0; }
+  }
+  /* 恢复前的形状关。备份/跨标签同步/别人给的文件都没有类型保证：
+     `chapterIdx` 只要是一个带引号的字符串，拼进 data-* 就能把后面的属性变成可执行代码。
+     这里做两件事——字段白名单 + 数值/字符串强校验；**非法条目隔离并计数，不整包拒绝**
+     （整包拒绝等于「这份备份救不回来」，比丢一条脏记录严重得多）。 */
+  const _SHAPE = {
+    highlights: { idKey: 'id', num: ['chapterIdx', 'charOffset'], str: ['bookId', 'text', 'color', 'note'], max: 4000 },
+    bookmarks: { num: ['chapterIdx', 'charOffset'], str: ['bookId', 'text'], max: 4000 },
+    notes: { idKey: 'id', str: ['bookId', 'text', 'note'], max: 4000 },
+    vocab: { str: ['bookId', 'word', 'note'], max: 2000 },
+  };
+  function _scrubShape(data) {
+    let dropped = 0;
+    for (const k in _SHAPE) {
+      const arr = data && data[k];
+      if (!Array.isArray(arr)) continue;
+      const spec = _SHAPE[k];
+      const keep = [];
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it || typeof it !== 'object' || Array.isArray(it)) { dropped++; continue; }
+        let bad = false;
+        if (spec.idKey && it[spec.idKey] != null && !/^[\w:.-]{1,64}$/.test(String(it[spec.idKey]))) bad = true;
+        (spec.num || []).forEach(function (f) {
+          if (it[f] == null) return;
+          const n = Number(it[f]);
+          if (!Number.isInteger(n) || n < 0) bad = true; else it[f] = n;
+        });
+        (spec.str || []).forEach(function (f) {
+          if (it[f] == null) return;
+          if (typeof it[f] !== 'string') bad = true;
+          else if (it[f].length > spec.max) it[f] = it[f].slice(0, spec.max);
+        });
+        if (bad) { dropped++; continue; }
+        keep.push(it);
+      }
+      data[k] = keep;
+    }
+    return dropped;
+  }
+  async function _apply(bk, opts) {
+    /* silent：仅用于「本机目录镜像」在浏览器空库时的自动恢复。
+       跳过两处交互确认（_askSecurityDiff / _askMigrate），但保留校验和、
+       形状校验、idb 缺席防护、回滚与渲染——那些是数据完整性底线，不能跳。
+       交互确认存在的意义是「用户已有一份数据要被覆盖，得先问」；自动恢复只在
+       浏览器完全空库时触发，没有「用户数据被覆盖」这回事，问了反而是空弹窗。 */
+    const silent = !!(opts && opts.silent);
+    /* 恢复安全网：先 _snapshot 存回滚点（含密钥，与当前数据一致），任何一步失败都回滚。
+       两点必须守住：① lsSet 在配额耗尽时 return false 而不抛异常，「先清空后写入」
+       之后逐键写若失败静默继续 → books_meta 写不回去 → 空书架却提示「已恢复备份」，
+       回滚永不触发；② IDB 正文必须 await，否则 _apply 先返回、正文后落地，
+       而回滚只还原 localStorage 不还原 IDB → 书架元数据与章节正文永久错配。 */
+    let rollback = null;
+    try {
+      /* 进门先验形状：调用方给了字符串（没 JSON.parse）、给了 null、
+         或给了一个没有 data 的对象，一律**在清空之前**拒掉。
+         下面那句 _wipeForRestore() 是整条链上唯一不可逆的一步——
+         它跑完之后books_meta/highlights 全被清空，而一份读不出内容的"备份"
+         什么都恢复不了，结果就是清空之后如实报「已恢复」的空书架。 */
+      if (typeof bk === 'string') {
+        try { bk = JSON.parse(bk); } catch (e) { BF.noti.error('备份不是可解析的 JSON，已取消恢复'); return false; }
+      }
+      if (!bk || typeof bk !== 'object' || Array.isArray(bk)) {
+        BF.noti.error('备份形状不对（应是一份对象），已取消恢复');
+        return false;
+      }
+      if (!bk.data || typeof bk.data !== 'object' || Array.isArray(bk.data)) {
+        BF.noti.error('备份里没有 data 段，无法恢复（当前数据未做任何改动）');
+        return false;
+      }
+      /* 跨版本导入防护：v1/v2 为已知备份格式；更高未知版本拒绝恢复，
+         防止未来版本的数据结构破坏当前版本。 */
+      if (bk && bk.version != null && bk.version > 2) {
+        BF.noti.error('备份版本过新（v' + bk.version + '），当前版本不支持恢复');
+        return false;
+      }
+      /* 校验和封堵：checksum 缺失即拒——
+         version<2 若无条件跳过校验，「声明自己是
+         旧格式」就成为绕过完整性校验的通路。分两条：
+         ① 真旧格式（version<2 且无 checksum）走独立显式
+         迁移分支（_askMigrate：告知无法做完整性自检，
+         用户显式确认后才迁移）；② 其余任何 checksum
+         缺失即拒。FNV-1a 非密码学哈希，只能检出意外
+         损坏，不能抗篡改。 */
+      if (bk && !bk.checksum) {
+        if (bk.version == null || bk.version < 2) {
+          if (silent) { BF.noti.error('目录备份缺少校验和且为旧格式，已取消自动恢复'); return false; }
+          const _mig = await _askMigrate(bk);
+          if (!_mig) return false;
+        } else {
+          BF.noti.error('备份缺少校验和，完整性自检未通过，已取消恢复');
+          return false;
+        }
+      }
+      if (bk && bk.checksum) {
+        const _h = _ckSum(bk.data);
+        if (_h !== bk.checksum) {
+          BF.noti.error('备份校验和不匹配，可能已损坏，已取消恢复');
+          BF.log && BF.log.warn('备份校验和失败：备份 ' + bk.checksum + ' vs 实际 ' + _h);
+          return false;
+        }
+      }
+      /* SHA-256 强校验（轮12）：新备份带 sha256 时用它复核（抗篡改，慢一点但恢复非高频）。
+         老备份无此字段 → 沿用上面的 FNV checksum 结论，保持向后兼容。
+         当前环境无 crypto.subtle 时跳过——此时新备份也不会写 sha256，两侧一致。 */
+      if (bk && bk.sha256 && _hasCrypto()) {
+        const _h2 = await _sha256(bk.data);
+        if (_h2 && _h2 !== bk.sha256) {
+          BF.noti.error('备份 SHA-256 校验不匹配，文件可能被改动过，已取消恢复');
+          BF.log && BF.log.warn('备份 SHA256 失败：备份 ' + bk.sha256 + ' vs 实际 ' + _h2);
+          return false;
+        }
+      }
+      /* 安全配置差异先摊开问一次（此时还没清空、还没写，取消即原样不动）。 */
+    if (!silent && !(await _askSecurityDiff(bk && bk.data))) {
+      BF.noti.info('已取消恢复：安全设置的变动需要先看过再落盘');
+      return false;
+    }
+    /* 正文缺席的备份不得落盘。这份快照明确记录了自己没读到正文（idb:null + idbFailed），
+       恢复它只会换掉书架、把本机原有正文留在原地 —— 两边对不上号，下一轮残留清理
+       就会把这些没归属的正文当垃圾删掉。此刻还没清空、还没写，取消即原样不动。
+       只看 idb === null（显式失败），不看 undefined：更早的备份格式本来就没有 idb 字段，
+       那一档的恢复行为保持不变。 */
+    if (bk && bk.idb === null && _backupShelfCount(bk.data) > 0) {
+      BF.noti.error('这份备份生成时没读到章节正文（书架上有 ' + _backupShelfCount(bk.data) + ' 本），恢复它会让书架指向读不到的正文，已取消');
+      BF.log && BF.log.warn('bk.apply: 备份正文缺席（书架 ' + _backupShelfCount(bk.data) + ' 本），已拒绝恢复');
+      return false;
+    }
+    /* 回滚点只存内存：_snapshot 存当前数据快照
+         （含密钥，与当前数据一致），任何一步失败都据此回滚。
+         含密钥的回滚点不能明文落盘 localStorage —— 那是未脱敏副本，
+         等于多开一条明文落盘路径。回滚点不跨标签页存活。 */
+      try {
+        rollback = await _snapshot({ withSecrets: true });
+      } catch (e) { rollback = null; }
+      const data = bk.data || {};
+      /* 形状校验在清空之前：宁可一条不写，也不要在写坏一半才发现 */
+      const _droppedShape = _scrubShape(data);
+      if (_droppedShape) BF.log.warn('备份里 ' + _droppedShape + ' 条记录形状不对，已跳过（其余照常恢复）');
+      _wipeForRestore();
+      /* 逐键写回并统计失败数：lsSet 静默失败是本链最隐蔽的一环，必须显式抛出才能触发回滚。
+         force 是盲读闸门的正门：恢复就是拿备份整表覆盖现状，不该被本会话的读失败拦住。 */
+      let failed = [];
+      for (const k in data) {
+        if (!BF.store.lsSet(k, data[k], { force: true })) failed.push(k);
+      }
+      if (failed.length) {
+        throw new Error('写入失败 ' + failed.length + ' 个键（存储空间不足）：' + failed.slice(0, 3).join('、'));
+      }
+      /* IDB 章节正文 + 标题：必须 await 并纳入同一 try。
+         只有备份里确实带了章节才用 idbRestore（含 clear()）整体替换；
+         备份的 idb 没有章节（idb:{} / 空数组）不得据此清库 —— 那是「设置备份」，
+         照做会把本机整库正文清空。清库必须由用户显式操作，不能由恢复推断。 */
+      if (bk.idb && bk.idb.chapters && bk.idb.chapters.length) {
+        await BF.store.idbRestore(BF.store.K.CHAPTERS, bk.idb.chapters);
+        BF.log.info('恢复章节正文 ' + bk.idb.chapters.length + ' 段');
+      }
+      if (bk.idb && bk.idb.chapter_titles && bk.idb.chapter_titles.length) {
+        await BF.store.idbRestore(BF.store.K.CHAPTER_TITLES, bk.idb.chapter_titles);
+      }
+      BF.settings.load();
+      BF.theme.apply();
+      BF.app.renderHome();
+      BF.app.renderBookshelf();
+      BF.library.refreshTagFilter();
+      /* 备份剥离了密钥/PIN，恢复后检测缺失并提示重填 */
+      try {
+        if (!BF.settings.get('aiApiKey') && !BF.settings.get('mimoApiKey')) {
+          BF.noti.info('备份不含 AI 密钥，如需 AI 功能请到「设置 → AI 服务」重新填写');
+        }
+        if (BF.settings.get('pinLock') && !BF.settings.get('pinHash')) {
+          BF.noti.warn('备份不含 PIN，启动锁已失效；如需启用请重新设置');
+        }
+      } catch (e) {}
+      if (_droppedShape) BF.noti.warn('有 ' + _droppedShape + ' 条记录形状不对，已跳过未恢复（其余已恢复）');
+      return true;
+    } catch (e) {
+      BF.err.report('bk.apply', e);
+      /* 回滚写必须检查返回值：lsSet 在循环里失败若静默继续，
+         局部失败也会被报成「已自动回滚」。IDB 与 LS 同一失败判定：
+         任一环节失败即回滚失败；文案不出现未经验证的
+         「已回滚」。 */
+      if (rollback) {
+        let _rbFailed = false;
+        try {
+          _wipeForRestore();
+          for (const k in (rollback.data || {})) {
+            /* 回滚写永远要放行：这一步被拦住等于把「恢复失败」变成「数据全没」 */
+            if (!BF.store.lsSet(k, rollback.data[k], { force: true })) _rbFailed = true;
+          }
+          if (_rbFailed) throw new Error('回滚写入失败（存储空间不足）');
+          if (rollback.idb && rollback.idb.chapters && rollback.idb.chapters.length) {
+            await BF.store.idbRestore(BF.store.K.CHAPTERS, rollback.idb.chapters);
+          }
+          if (rollback.idb && rollback.idb.chapter_titles && rollback.idb.chapter_titles.length) {
+            await BF.store.idbRestore(BF.store.K.CHAPTER_TITLES, rollback.idb.chapter_titles);
+          }
+          BF.settings.load(); BF.theme.apply(); BF.app.renderHome(); BF.app.renderBookshelf();
+          BF.noti.error('恢复失败，数据已还原到恢复前状态', { action: { label: '查看日志', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('logs'); } catch (eLog) {} } } });
+        } catch (e2) {
+          BF.err.report('bk.apply.rollback', e2);
+          BF.app.recoveryFailedDialog('恢复失败且数据未能还原，请从「数据」重新导入备份');
+        }
+      } else {
+        BF.app.recoveryFailedDialog('恢复失败且数据未能还原：从「数据」重新导入备份');
+      }
+      return false;
+    }
+  }
+  async function exportFull(passphrase, withSecrets, label) {
+    /* _snapshot 已默认剥离密钥；withSecrets=true 时保留（迁移场景）。 */
+    const bk = await _snapshot({ withSecrets: !!withSecrets, label: label });
+    bk.type = 'export';
+    if (label != null) {
+      const _lb = String(label).replace(/[<>\r\n]/g, '').trim().slice(0, 24);
+      if (_lb) bk.label = _lb;
+    }
+    let payload, enc = false;
+    if (passphrase && _hasCrypto()) {
+      payload = JSON.stringify(await _encryptJSON(bk, passphrase));
+      enc = true;
+    } else {
+      payload = JSON.stringify(bk);
+      if (passphrase && !_hasCrypto()) BF.noti.warn('当前环境不支持加密（需 https/localhost），已导出明文备份');
+    }
+    /* 备份命名标签（轮12）：文件名带用户标签，便于在下载目录里区分多次导出。 */
+    const _lb = bk.label ? '_' + bk.label.replace(/[^\w\u4e00-\u9fa5-]/g, '') : '';
+    const _fn = '纸鸢备份_' + new Date().toISOString().slice(0, 10) + _lb + (enc ? '_enc' : '') + '.json';
+    const _ok = await BF.exportBlob(_fn, payload, { mime: 'application/json' });
+    /* 按 exportBlob 返回值门控（取消保存选择器不弹成功） */
+    if (_ok) {
+      const _sha = bk.sha256 ? ' · 校验码 ' + bk.sha256.slice(0, 8) : '';
+      BF.noti.success((enc ? '加密备份已导出（口令解密）' : (withSecrets ? '备份已导出（含密钥，请妥善保管）' : '备份已导出（已剥离密钥，含章节正文）')) + _sha);
+      try { BF.bus.emit(BF.EVENTS.EXPORT_DONE); } catch (e) {}
+    }
+  }
+  /* 导出前询问是否加密（askOnExport 开启时）。
+     刻意不用确认框：取消与 Esc 的语义会和「明文导出」混淆，
+     误按 Esc 就导出明文。这里自建三态按钮，Esc 一律取消、不导出。 */
+  function exportWithAsk(label) {
+    if (!BF.settings.get('askOnExport')) return exportFull(null, false, label);
+    if (!_hasCrypto()) {
+      BF.noti.warn('当前环境不支持加密（需 https/localhost），将导出明文备份');
+      return exportFull(null, false, label);
+    }
+    return new Promise(function (res) {
+      BF.modal.custom('导出备份',
+        '<div style="font-size:13px;line-height:1.7;color:var(--text-dim);margin-bottom:16px">' +
+        '是否使用<b>口令加密</b>导出？<br/>' +
+        '<span style="color:var(--text-weak);font-size:12px">加密后导入需输入同一口令；明文为可直接查看的 JSON。</span><br/>' +
+        '<span class="dlg-warn">⚠️ 口令一旦丢失将无法解密恢复备份，且无法重置，请务必牢记。</span>' +
+        /* 默认剥离密钥；勾选后备份将包含 AI 密钥与 PIN（仅限迁移到新设备，请妥善保管） */
+        '<label class="dlg-check" style="margin-top:10px;color:var(--text-dim)">' +
+        '<input type="checkbox" id="bk-secrets"/>包含 AI 密钥与 PIN（默认不包含）</label></div>' +
+        '<div class="u-row-end-8" >' +
+        '<button class="btn btn-sm" data-bk-cancel>取消</button>' +
+        '<button class="btn btn-sm" data-bk-plain>明文导出</button>' +
+        '<button class="btn btn-sm primary" data-bk-enc>加密导出</button>' +
+        '</div>',
+        function (box, dismiss) {
+          var done = false;
+          var finish = function (v) { if (done) return; done = true; dismiss(); res(v); };
+          box.querySelector('[data-bk-cancel]').onclick = function () { finish('cancel'); };
+          box.querySelector('[data-bk-plain]').onclick = function () {
+            var cb = box.querySelector('#bk-secrets');
+            finish(cb && cb.checked ? 'plain-secrets' : 'plain');
+          };
+          box.querySelector('[data-bk-enc]').onclick = function () {
+            var cb = box.querySelector('#bk-secrets');
+            finish(cb && cb.checked ? 'enc-secrets' : 'enc');
+          };
+        });
+    }).then(async function (r) {
+      if (r === 'plain') return exportFull(null, false, label);
+      if (r === 'plain-secrets') return exportFull(null, true, label);
+      if (r !== 'enc' && r !== 'enc-secrets') { BF.noti.info('已取消导出'); return; }
+      const p = await BF.modal.prompt('加密导出', '请输入备份口令（导入时需用同一口令解密）', { type: 'password' });
+      if (!p) { BF.noti.info('已取消导出'); return; }
+      return exportFull(p, r === 'enc-secrets', label);
+    });
+  }
+  function importFile(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = async function () {
+      try {
+        const raw = JSON.parse(reader.result);
+        if (!raw || typeof raw !== 'object') { BF.noti.error('备份格式错误'); return; }
+        /* 加密备份：先解密再走常规导入流程 */
+        if (raw.encrypted === true) {
+          if (!_hasCrypto()) { BF.noti.error('当前环境不支持解密（需 https/localhost）'); return; }
+          const p = await BF.modal.prompt('解密备份', '请输入备份口令', { type: 'password' });
+          if (!p) return;
+          let bk;
+          try { bk = await _decryptJSON(raw, p); }
+          catch (e) { BF.noti.error('解密失败：口令错误或备份不完整'); return; }
+          BF.ask.confirm({ title: '导入备份', body: '导入将覆盖当前数据，确定继续？', confirmText: '导入', danger: 2, op: 'backup.import' })
+            .then(async function (ok) { if (ok) { const r = await _apply(bk); if (r !== false) { BF.noti.success('加密备份已导入'); try { BF.bus.emit(BF.EVENTS.IMPORT_DONE); } catch (e) {} } } });
+          return;
+        }
+        if (!raw.data) { BF.noti.error('备份格式错误'); return; }
+        BF.ask.confirm({ title: '导入备份', body: '导入将覆盖当前数据，确定继续？', confirmText: '导入', danger: 2, op: 'backup.import' })
+          .then(async function (ok) { if (ok) { const r = await _apply(raw); if (r !== false) { BF.noti.success('备份已导入'); try { BF.bus.emit(BF.EVENTS.IMPORT_DONE); } catch (e) {} } } });
+      } catch (e) { BF.noti.error('备份解析失败'); }
+    };
+    reader.readAsText(f);
+    input.value = '';
+  }
+  function resetAll() {
+    /* danger-3 的确认不能只写着「不可恢复」四个字，要附可核实的数据。
+       全库重置是三项真不可逆里唯一该在问前把真实数量摆出来的（书架 / 划线 /
+       书签 / 便签 / 生词 / 自动备份都是同步可取的 LS 键）。verify 取到即逐类
+       计数 + 「✓ 后果已按当前数据核实」；取不到（异常）自动降级为「未核实」，
+       绝不带着假设问。 */
+    return BF.ask.confirm({
+      title: '重置全部',
+      body: '确定删除所有数据？<b class="u-danger-ink" >不可恢复！</b><br/>' +
+        '本机现有：书 {books} 本 · 划线 {marks} 条 · 书签 {bookmarks} 条 · 便签 {notes} 条 · 生词 {vocab} 个 · 自动备份 {backups} 份。',
+      confirmText: '确认删除', danger: 3, op: 'data.resetAll',
+      verify: function () {
+        const n = function (k) { return (BF.store.lsGet(k, []) || []).length; };
+        return {
+          books: n(BF.store.K.BOOKS_META), marks: n(BF.store.K.HIGHLIGHTS),
+          bookmarks: n(BF.store.K.BOOKMARKS), notes: n(BF.store.K.NOTES),
+          vocab: n(BF.store.K.VOCAB), backups: n(BF.store.K.AUTOBACKUPS),
+        };
+      },
+    })
+      .then(async function (ok) {
+        if (!ok) return;
+        try {
+          for (const k of BF.store.lsKeys()) BF.store.lsRemove(k);
+          /* 清 IDB 正文 + 标题：只列这个库里真有的两张表 —— 朗读音频由 BF.tts.cache 自己管，
+             kv / ugc 在下面单独清，多列一张不存在的表就是一条永远删不掉的「残留」假警报。
+             读不到时 strict 抛出并记进 _idbLeft：把它当空表等于一条没删，
+             回执却仍写「已重置全部数据」。 */
+          const _idbLeft = [];
+          for (const store of ['chapters', 'chapter_titles']) {
+            try {
+              const all = await BF.store.idbGetAll(store, { strict: true });
+              for (const rec of (all || [])) { try { await BF.store.idbDelete(store, rec.id); } catch (e) { BF.log.warn('重置清理失败（残留 ' + store + '/' + rec.id + '）：' + (e && e.message)); if (_idbLeft.indexOf(store) < 0) _idbLeft.push(store); } }
+            } catch (e) { BF.log.warn('重置读取 ' + store + ' 失败：' + (e && e.message)); if (_idbLeft.indexOf(store) < 0) _idbLeft.push(store); }
+          }
+          /* 清 OPFS 快照 */
+          try { await BF.enh.opfs.clear(); } catch (_) {}
+          /* 新拓扑的整本正文与标注副本也要走：只清上面三张表的话，
+             OPFS 的 books/ 与 IDB 的 kv / ugc 里还留着整本正文，回执却写「已重置全部数据」。
+             清完回读一遍键，真有残留就写进 _idbLeft，别把没清掉的当成清掉了。 */
+          for (const _st of ['kv', 'ugc']) {
+            try {
+              const _keys = await BF.store.idbAllKeys(_st, { strict: true });
+              if (_keys && _keys.length) await BF.store.idbDeleteMany(_st, _keys);
+              const _left = await BF.store.idbAllKeys(_st, { strict: true });
+              if (_left && _left.length && _idbLeft.indexOf(_st) < 0) _idbLeft.push(_st);
+            } catch (e) { BF.log.warn('重置清理 ' + _st + ' 失败：' + (e && e.message)); if (_idbLeft.indexOf(_st) < 0) _idbLeft.push(_st); }
+          }
+          try {
+            if (BF.fsync && BF.fsync.available) {
+              let _ents = null;
+              try { _ents = await BF.fsync.ls('books'); } catch (e) { _ents = null; }   /* 目录不存在＝本来就没有，不算失败 */
+              if (_ents && _ents.length) await BF.fsync.remove('books');
+            }
+          } catch (e) { BF.log.warn('重置清理 OPFS 正文失败：' + (e && e.message)); if (_idbLeft.indexOf('OPFS 正文') < 0) _idbLeft.push('OPFS 正文'); }
+          BF.settings.reset();
+          BF.theme.apply();
+          BF.app.go('home');
+          /* 回执要说真话：哪张表没清掉就写哪张，
+             「已重置全部数据」盖住残留，等于把孤儿正文藏起来等下次开机再犯。 */
+          if (_idbLeft.length) BF.noti.warn('已重置数据，但 ' + _idbLeft.join(' / ') + ' 未能清空（正文可能残留），可在「数据检查」里再清一次');
+          else BF.noti.success('已重置全部数据');
+        } catch (e) { BF.err.report('bk.resetAll', e); }
+      });
+  }
+  /* 定时自动备份 */
+  let _autoTimer = null;
+  function startAuto() {
+    if (!BF.settings.get('autoBackup')) return;
+    if (_autoTimer) return;   /* 单例守卫：重复 install 不叠加定时器 */
+    _autoTimer = BF.timers.interval(function () {
+      /* 定时自动备份不能裸调：async autoNow 的失败会变成 unhandled rejection，
+         不接住就没人知道备份没生成。这里 catch 后留痕。 */
+      if (BF.settings.get('autoBackup')) {
+        autoNow().catch(function (e) { BF.err.report('bk.autoNow', e); });
+      }
+    }, 6 * 3600 * 1000);
+  }
+  /* 目录镜像（P0）专用接口：
+     snapshotObject —— 生成整份快照对象（含密钥，目录是本机自己的磁盘，不脱敏；
+       仅对外导出才经 exportFull 的剥离逻辑）。
+     applySilent   —— 静默恢复（跳过交互确认，保留校验和/形状/回滚/渲染）。 */
+  const snapshotObject = function (withSecrets) { return _snapshot({ withSecrets: withSecrets !== false }); };
+  const applySilent = function (bk) { return _apply(bk, { silent: true }); };
+  return { autoNow, list, listAsync, restoreAt, delAt, exportFull, exportWithAsk, importFile, resetAll, startAuto, _apply, _ckSum, _sha256, snapshotObject, applySilent, PRIV_KEYS, hasCrypto: _hasCrypto, isSecureCtx: isSecureCtx, cryptoDiagnosis: cryptoDiagnosis };
 })();
 

@@ -183,7 +183,7 @@ BF.app._doDelete = async function (id) {
        lsKeys 已按 PREFIX 过滤并去掉前缀）。 */
     try {
       const _pfx = BF.store.chapLsPrefix(id);
-      /* lsKeys() 返回的键已去掉 bf_ 前缀（BF.store 内 PREFIX='bf_'），
+      /* lsKeys() 返回的键已去掉 pk_ 前缀（BF.store 内 PREFIX='pk_'），
          即 k 已是完整键 chap_<id>_<n>，直接 lsRemove(k)，不可再拼前缀。 */
       (BF.store.lsKeys() || []).filter(function (k) { return String(k).indexOf(_pfx) === 0; })
         .forEach(function (k) { BF.store.lsRemove(k); });
@@ -260,7 +260,7 @@ BF.app._doDelete = async function (id) {
 /* ============================================================
    回收站 BF.trash
    ------------------------------------------------------------
-   软删标记路线：只把 books_meta 里那条记录搬进 bf_trash，正文
+   软删标记路线：只把 books_meta 里那条记录搬进 pk_trash，正文
    （IDB chapters / chapter_titles）与随书数据（划线 / 书签 / 便签 /
    生词 / 进度 / AI 会话 / 随书偏好）原地不动。恢复因此是无损的，
    也不必给每本书另做影子副本。

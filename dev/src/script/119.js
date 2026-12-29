@@ -1,57 +1,61 @@
-/* ================= A8b. 问书对话导出 =================
-   把聊完的结论带走，导出两种格式：
-   Markdown（可直接贴进笔记/文档）+ JSON（完整轮次，便于再加工）。
-   刻意不读 Key：只导 AI_ASK_SESSIONS 一个键，不走 _snapshot 全量路径。 */
-BF.ai.exportAskHistory = async function (bookId, fmt, sid) {
-  const bid = bookId || BF.appState.currentBookId;
-  if (!bid) { BF.noti.warn('请先打开一本书'); return; }
-  const s = sid ? (BF.ai.askSessions(bid).filter(function (x) { return x && x.id === sid; })[0] || null) : BF.ai.askActive(bid);
-  const hist = (function () {
-    const out = [];
-    for (const x of ((s && s.turns) || [])) {
-      if (typeof x === 'string') out.push({ role: 'user', content: x });
-      else if (x && x.q != null) { out.push({ role: 'user', content: x.q }); if (x.a != null) out.push({ role: 'assistant', content: x.a }); }
-    }
-    return out;
-  })();
-  if (!hist.length) { BF.noti.info('当前会话还没有问书记录'); return; }
+/* ================= C11 余量项：标注 Obsidian 回链导出 =================
+   标注导出为 Obsidian 可回链格式：Markdown 链接
+   [[书名#第N章]] + 块引用（> 原文随行）。
+   口径说明：纸鸢 loc 是章内段偏移，Obsidian 块 ID
+   体系无对应物——回链粒度到章级，原文以块引用
+   随行（不伪造块 ID）。当前书标注四类全量导出。 */
+BF.ai.obsidianExport = async function () {
+  const bid = BF.appState.currentBookId;
   const book = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (b) { return b && b.id === bid; });
-  const title = (book && book.title) || '未知书籍';
-  const sessName = (s && s.title) || '默认会话';
+  if (!book) { BF.noti.warn('请先打开一本书'); return; }
+  const hls = BF.store.lsGetArray(BF.store.K.HIGHLIGHTS, []) || [];
+  const bms = BF.store.lsGetArray(BF.store.K.BOOKMARKS, []) || [];
+  const vocs = BF.store.lsGetArray(BF.store.K.VOCAB, []) || [];
+  const notes = BF.store.lsGetArray(BF.store.K.NOTES, []) || [];
+  const mine = {
+    hl: hls.filter(function (x) { return x && x.bookId === bid; }),
+    bm: bms.filter(function (x) { return x && x.bookId === bid; }),
+    voc: vocs.filter(function (x) { return x && x.bookId === bid; }),
+    note: notes.filter(function (x) { return x && x.bookId === bid; }),
+  };
+  const total = mine.hl.length + mine.bm.length + mine.voc.length + mine.note.length;
+  if (!total) { BF.noti.info('本书还没有标注可导出'); return; }
+  const title = book.title || '未知书籍';
   const safe = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 30);
-  const safeS = sessName.replace(/[\\/:*?"<>|]/g, '_').slice(0, 20);
-  const stamp = new Date().toISOString().slice(0, 10);
-  const qCount = hist.filter(function (m) { return m.role === 'user'; }).length;
-
-  let payload, name, mime;
-  if (fmt === 'json') {
-    payload = JSON.stringify({ type: 'ai-ask-history', version: 2, bookId: bid, book: title, session: sessName, sessionId: (s && s.id) || null, exportedAt: Date.now(), turns: hist }, null, 2);
-    name = 'AI问书_' + safe + '_' + safeS + '_' + stamp + '.json';
-    mime = 'application/json';
-  } else {
-    const L = ['# 问书记录 · ' + title, '', '> 会话：' + sessName, '> 导出于 ' + new Date().toLocaleString('zh-CN') + ' · 共 ' + qCount + ' 轮问答', ''];
-    /* 回答含代码块（```）时必须保证 Markdown 结构完整：内容不能直接拼进段落，
-       代码块没换行包裹会破坏整个 md 渲染。 */
-    const _mdBlock = function (s) {
-      const txt = String(s == null ? '' : s);
-      if (!txt) return '';
-      /* 已含 ``` 的视为已有代码块，前后补空行确保块边界独立，不重复包裹 */
-      if (txt.indexOf('```') >= 0) return '\n\n' + txt + '\n\n';
-      /* 多行内容用围栏代码块包裹，单行直接拼 */
-      if (txt.indexOf('\n') >= 0) return '\n```\n' + txt + '\n```\n';
-      return txt;
-    };
-    for (let i = 0; i < hist.length; i++) {
-      const m = hist[i];
-      if (m.role === 'user') L.push('**Q' + (i + 1) + '：** ' + m.content, '');
-      else L.push('**A：**', _mdBlock(m.content), '');
+  /* 块引用内换行缩进保持引用块结构；长文截断
+     防单条膨胀（原文引用语义完整优先保前段）。
+     Obsidian 默认渲染行内 HTML —— 正文里一句 `<img src=x onerror=…>` 会在收件人的
+     笔记里执行，等于把「读一本TXT」变成「在别人电脑上跑代码」。导出前按实体写出去，
+     预览看到的仍是原字符。 */
+  const mtxt = function (s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
+  const quote = function (s, cap) {
+    return mtxt(s).replace(/\r\n|\r|\n/g, '\n  > ').slice(0, cap || 400);
+  };
+  const L = ['# 标注回链 · 《' + mtxt(title) + '》', '',
+    '> 导出 ' + total + ' 条标注 · ' + new Date().toLocaleString('zh-CN') + '（回链粒度：章级 + 原文块引用）',
+    '> 单向导出：本文件由纸鸢导出，仅供在 Obsidian 中查看与引用；在 Obsidian 里的编辑不会回写纸鸢，重新导出会覆盖本地改动。', ''];
+  /* 缺 chapterIdx 条目（无位置便签——
+     W3C 导入 ingest 不落 chapterIdx）标注
+     「（未定位）」并省略章级回链：不能回落成
+     [[书名#第1章]]，否则出处标注与实际不符 */
+  const emit = function (type, ch, text, extra) {
+    if (typeof ch === 'number') {
+      L.push('- 第' + (ch + 1) + '章 · ' + type + ' [[' + title + '#第' + (ch + 1) + '章]]');
+    } else {
+      L.push('- （未定位） · ' + type);
     }
-    payload = L.join('\n');
-    name = 'AI问书_' + safe + '_' + safeS + '_' + stamp + '.md';
-    mime = 'text/markdown';
-  }
-  const _ok = await BF.exportBlob(name, payload, { mime: mime + ';charset=utf-8' });
-  /* 按 exportBlob 返回值门控：取消保存选择器不弹成功 */
-  if (_ok) BF.noti.success('已导出 ' + qCount + ' 轮问书记录（' + (fmt === 'json' ? 'JSON' : 'Markdown') + '）');
+    if (text) L.push('  > ' + quote(text));
+    if (extra) L.push('  > ' + quote(extra, 200));
+    L.push('');
+  };
+  mine.hl.forEach(function (h) { emit('划线', h.chapterIdx, h.text, h.note); });
+  mine.bm.forEach(function (m) { emit('书签', m.chapterIdx, m.text, ''); });
+  mine.voc.forEach(function (v) { emit('生词', v.chapterIdx, v.word, v.ctx ? '语境：' + v.ctx : ''); });
+  mine.note.forEach(function (n) { emit('便签', n.chapterIdx, n.title ? n.title + '：' + n.text : n.text, ''); });
+  const _ok = await BF.exportBlob(safe + '_标注回链.md', L.join('\n'), { mime: 'text/markdown;charset=utf-8' });
+  /* 按 exportBlob 返回值门控；成功文案取数据层确认值 */
+  if (_ok) BF.noti.success('已导出 ' + total + ' 条标注回链（Obsidian Markdown）');
 };
 

@@ -1,7 +1,7 @@
 /* ================= T6. 主朗读流程 ================= */
 BF.tts._clearSleep = function () { if (BF.tts._sleepT) { BF.tts._sleepT(); BF.tts._sleepT = null; } };
 BF.tts.preview = function () {
-  const sample = '这是一段北风朗读的试听示例，用于检验语速、音调和音量是否合适。';
+  const sample = '这是一段纸鸢朗读的试听示例，用于检验语速、音调和音量是否合适。';
   /* 试听与整章朗读互斥：两路同时出声是事故（在线档不会自己 cancel 任何东西） */
   try { if (BF.tts.state.playing) BF.tts.stop(); } catch (e) {}
   const eng = BF.tts.pickEngine();

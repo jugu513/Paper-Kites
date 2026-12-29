@@ -368,7 +368,7 @@ BF.mr._updateTop = function () {
   const top = document.getElementById('mr-top');
   if (!top) return;
   const titleEl = document.getElementById('reader-book-title');
-  const title = (titleEl && titleEl.textContent) || (BF.reader.state && BF.reader.state.book && BF.reader.state.book.title) || '北风';
+  const title = (titleEl && titleEl.textContent) || (BF.reader.state && BF.reader.state.book && BF.reader.state.book.title) || '纸鸢';
   const titles = (BF.reader.state && BF.reader.state.bookTitles) || [];
   const total = titles.length || 0;
   const idx = BF.appState.currentChapterIdx || 0;
@@ -379,8 +379,8 @@ BF.mr._updateTop = function () {
   if (tEl) tEl.textContent = title;
   if (pEl) pEl.textContent = total ? (cur + '/' + total + ' · ' + pct + '%') : ('第' + cur + '章');
 };
-/* 右侧竖排图标条：目录 / AI 研读 / 想法笔记 / 书签 / 字体 / 设置 / 更多（不含划线——北风无打开划线面板能力，见任务书 F15）。
-   图标复用北风既有 stroke 风格 SVG（与顶栏/底栏一致），不引入新图标库、不造新造型。每项必须调用既有实现。 */
+/* 右侧竖排图标条：目录 / AI 研读 / 想法笔记 / 书签 / 字体 / 设置 / 更多（不含划线——纸鸢无打开划线面板能力，见任务书 F15）。
+   图标复用纸鸢既有 stroke 风格 SVG（与顶栏/底栏一致），不引入新图标库、不造新造型。每项必须调用既有实现。 */
 BF.mr._renderRail = function () {
   const rail = document.getElementById('mr-rail');
   if (!rail) return;

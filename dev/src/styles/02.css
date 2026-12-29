@@ -1111,7 +1111,7 @@ body.has-tabbar .toast-wrap { padding-bottom: 68px; }
 }
 .mine-ver { text-align:center; font-size:11px; color:var(--text-faint); padding:12px 0 4px; }
 
-/* 混搭（mixed）：苹果材质只做外壳，阅读页整页保持北风原生。
+/* 混搭（mixed）：苹果材质只做外壳，阅读页整页保持纸鸢原生。
    苹果规则只有一份，这里按「阅读页」反向还原，不复制第二套材质。
    先把阅读页的圆角/按压令牌回到原生阶梯，再逐条还原苹果直接改写的属性。 */
 body[data-material="apple"].mat-mixed #page-reader :is(.topbar, .reader-bottom) {
@@ -1529,7 +1529,7 @@ body.reduce-motion::after { display: none; }
    ============================================================ */
 
 /* ============================================================
-   北风 · 细节层
+   纸鸢 · 细节层
    ------------------------------------------------------------
    叠加在基础皮肤之后。只修缺陷、调版式，不改配色语言，不加功能。
    所有几何取值按 1440×900 视口校准。
@@ -1969,7 +1969,7 @@ body.reduce-motion::after { display: none; }
    纯 ::before 伪元素，不动 DOM/JS；删掉素览界面后这份排版语言仍在首页延续。 */
 .home-right { position: relative; }
 .home-right::before {
-  content: '北风 · 阅刊   第 ' counter(day, decimal-leading-zero) ' 期';
+  content: '纸鸢 · 阅刊   第 ' counter(day, decimal-leading-zero) ' 期';
   counter-reset: day;
   display: block; font-family: var(--serif); font-size: 11px; letter-spacing: .34em;
   color: var(--text-weak); border-bottom: 1px solid var(--border);

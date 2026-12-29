@@ -30,7 +30,7 @@
 .u-warning-ink.u-warning-ink{color:var(--warning-ink)}
 .u-border-accent.u-border-accent{border-color:var(--accent);color:var(--accent-ink)}
 /* ============================================================
-   北风 · 界面与交互升级
+   纸鸢 · 界面与交互升级
    一、DSL 终端（终端式 REPL 重排为工作区）
    二、运维台界面（功能与 DOM 契约不变）
    三、全局交互打磨（焦点环 / 通知 / 诊断卡片）
@@ -346,7 +346,7 @@ body.reduce-motion .dwb-code { transition: none; }
 .dwb-line.is-info .dwb-line__m { color: var(--text-dim); }
 
 /* 命令行：cmd 的输入行不是「控件」，它就是文本流的最后一行——
-   提示符与输入之间不留缝（C:\beifeng>dir 是贴着的），不画框、不发光、
+   提示符与输入之间不留缝（C:\zhiyuan>dir 是贴着的），不画框、不发光、
    没有占位灰字（cmd 什么都不提示，横幅里已经写了 help）。
    光标做成实心块（cmd 传统造型），不支持 caret-shape 的浏览器自动落回细线。 */
 .dwb-repl {

@@ -1,4 +1,4 @@
-/* ===== 把轻量阅读进度（bf_reading_state）合并进 books_meta 数组供渲染 =====
+/* ===== 把轻量阅读进度（pk_reading_state）合并进 books_meta 数组供渲染 =====
    渲染入口统一调用，下游 filter/sort/render 无感；books_meta 里已有的旧值优先，轻量键为准。 */
 BF.library.mergeReadingState = function (books) {
   try {

@@ -1,6 +1,6 @@
 /* ================= 5. BF.store 存储门面 ================= */
 BF.store = (function () {
-  const PREFIX = 'bf_';
+  const PREFIX = 'pk_';
   const K = {
     SETTINGS: 'settings',
     BOOKS_META: 'books_meta',
@@ -31,7 +31,7 @@ BF.store = (function () {
     SCROLL_: 'scroll_',
     PROGRESS_: 'progress_',
     LAST_BOOK: 'last_book',
-    READING_STATE: 'reading_state',   /* 阅读进度轻量键（书级：currentChapter/lastRead）。旧键 'bf_reading_state' 经 PREFIX 叠加会成 bf_bf_reading_state 双前缀，迁移逻辑见 boot.run */
+    READING_STATE: 'reading_state',   /* 阅读进度轻量键（书级：currentChapter/lastRead）。旧键 'pk_reading_state' 经 PREFIX 叠加会成 pk_pk_reading_state 双前缀，迁移逻辑见 boot.run */
     AI_PROVIDER: 'aiProvider',
     AI_ENDPOINT: 'aiEndpoint',
     AI_MODEL: 'aiModel',
@@ -277,7 +277,7 @@ BF.store = (function () {
     return out;
   }
   /* ================= 占用与配额（基地与运维台共用同一份口径） =================
-     diag 逐键遍历 localStorage 并硬编码 'bf_' 前缀；base 与 diag 都调这里的单一实现，
+     diag 逐键遍历 localStorage 并硬编码 'pk_' 前缀；base 与 diag 都调这里的单一实现，
      显示单位各自决定（base 用 MB 两位小数、diag 用自适应单位），数值只此一处计算。 */
 
   /* 逐键字节占用：按大小倒序。SKIP 里的键体积大但对用户无意义
@@ -294,7 +294,7 @@ BF.store = (function () {
   const LS_SAFE = 0.9;                   /* 闸门按 90% 提前收口，不撞真正的写入失败墙 */
   function lsBytes(chars) { return chars * 2; }
   function lsCharsNow() {
-    /* 两笔分开算：chars=本程序（bf_ 前缀）的字符量（含键名），other=同一来源里
+    /* 两笔分开算：chars=本程序（pk_ 前缀）的字符量（含键名），other=同一来源里
        别的页面写的。5M 字符的上限是整个来源共用的，不按前缀分配——只统计自己
        那一半，来源被别的键占满时这里仍显示 3%，闸门永不拦，等写关键数据时才真失败。
        枚举中途报错时把 failed 带出去：这时算出的是下限，占用率不能冒充真实低水位。 */
@@ -369,7 +369,7 @@ BF.store = (function () {
        所以闸门必须额外按 LS 实际占用判定，否则灌满 LS 后关键数据静默丢失而面板还显示"空间充足"。
        与 usage() / quota() 共用 lsPctOf —— 同一屏上的两个占用数必须同一算法。
        按 all 而不是 chars：上限是整个来源的，同来源别的页面写的键一样会把空间吃掉，
-       只算自己的 bf_ 那一半会在「其实已经写不进去」时判成 ok。 */
+       只算自己的 pk_ 那一半会在「其实已经写不进去」时判成 ok。 */
     return lsPctOf(lsCharsNow().all);
   }
   function quotaLevel() {
@@ -499,7 +499,7 @@ BF.store = (function () {
     return { pct: q.pct, warn: _lv === 'alert' || _lv === 'block', block: _lv === 'block', tone: quotaTone(q.pct) };
   }
 
-  /* 一次性迁移：NOTES 键名 'pk_notes' 为自复制时的残留（实存 bf_pk_notes），归位为 'notes' */
+  /* 一次性迁移：NOTES 键名 'pk_notes' 为自复制时的残留（实存 pk_pk_notes），归位为 'notes' */
   try {
     if (localStorage.getItem(PREFIX + 'pk_notes') != null) {
       if (localStorage.getItem(PREFIX + 'notes') == null) {
@@ -510,7 +510,7 @@ BF.store = (function () {
   } catch (e) { BF.err.report('store.migrateNotesKey', e); }
 
   /* ===== IndexedDB ===== */
-  const DB_NAME = 'beifeng_db', DB_VERSION = 4;  /* 版本 2 补建 'kv'；版本 3 给 'ugc' 补索引（读写不再全表）；版本 4 给 'chapters' 补 'bk'（bookId）索引 —— 归属类扫描不再搬正文。onupgradeneeded 只补建缺失项，旧库安全升级 */
+  const DB_NAME = 'zhiyuan_db', DB_VERSION = 4;  /* 版本 2 补建 'kv'；版本 3 给 'ugc' 补索引（读写不再全表）；版本 4 给 'chapters' 补 'bk'（bookId）索引 —— 归属类扫描不再搬正文。onupgradeneeded 只补建缺失项，旧库安全升级 */
   let _dbP = null;
   function openDB() {
     if (_dbP) return _dbP;
@@ -569,7 +569,7 @@ BF.store = (function () {
           if (_timedOut) return;
           _dbP = null;
           try { BF.bus && BF.bus.emit(BF.EVENTS.IDB_DOWN, new Error('blocked')); } catch (_) {}
-          rej(new Error('IndexedDB 升级被其它北风标签页占用，关闭其它标签页后重试'));
+          rej(new Error('IndexedDB 升级被其它纸鸢标签页占用，关闭其它标签页后重试'));
         };
       } catch (e) { _dbP = null; rej(e); }
     });
@@ -914,7 +914,7 @@ BF.store = (function () {
      界面与手册里 9 处「仅本次会话生效」的承诺都会落空。
      注：file:// 下部分浏览器仍提供 sessionStorage；不可用时静默降级为
      「本次页面加载有效」，行为更严格而非更宽松。 */
-  const SPREFIX = 'bf_s_';
+  const SPREFIX = 'pk_s_';
   let _ssOK = true;
   try {
     const _probe = SPREFIX + '__p';

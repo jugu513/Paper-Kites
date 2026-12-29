@@ -1,6 +1,6 @@
 <style>
 /* ============================================================
-   北风 · 设计令牌体系
+   纸鸢 · 设计令牌体系
    唯一规范令牌名
    ============================================================ */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -95,7 +95,7 @@ body.reduce-motion.anim-ember::after { animation: none; opacity: .5; }
 }
 #app { height: 100vh; height: 100dvh; position: relative; overflow: hidden; }
 /* ============================================================
-   北风 · 页面结构与组件样式
+   纸鸢 · 页面结构与组件样式
    三视图：home / bookshelf / reader + 容器体系(抽屉/面板/模态)
    ============================================================ */
 
@@ -1017,7 +1017,7 @@ body.en-hyphen #reader-main p[lang="en"] { hyphens: auto; overflow-wrap: break-w
 .shelf-picker { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-input); padding: 12px; margin: 0 0 12px; }
 
 /* ============================================================
-   北风 · 阅读器 / TTS 栏 / 容器体系 / 组件样式
+   纸鸢 · 阅读器 / TTS 栏 / 容器体系 / 组件样式
    ============================================================ */
 
 /* ===== READER ===== */
@@ -1083,7 +1083,7 @@ body.en-hyphen #reader-main p[lang="en"] { hyphens: auto; overflow-wrap: break-w
 }
 .chap-end-card.show { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); pointer-events: auto; }
 /* 微读模式：微信读书风格阅读界面——隐藏原顶栏/底栏，改显 scoped 轻量顶条 #mr-top；
-   TTS 条在微读态保留可见。目录/书签/笔记复用北风已有右侧抽屉(#drawer)。 */
+   TTS 条在微读态保留可见。目录/书签/笔记复用纸鸢已有右侧抽屉(#drawer)。 */
 #page-reader.microread .topbar,
 #page-reader.microread .reader-bottom { display: none !important; }
 #page-reader.microread .chap-end-card { display: none !important; }

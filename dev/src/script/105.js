@@ -5,7 +5,7 @@
    且只允许 builtinModel 指定的模型，硬锁在 gateway.call（见 A6）。 */
 BF.ai._BUILTIN = (function (e, k) { var s = '', i; for (i = 0; i < e.length; i++) s += String.fromCharCode(e[i] ^ k ^ ((i * 13) & 255)); return s; })([50,4,17,55,6,87,91,84,87,93,186,129,175,177,173,195,220,204,225,215,100,5,22,23,14,119,127,115,68,96,187,185,130,135,144,242,230,222,242,219,2], 0x5A);
 BF.ai.PROVIDERS = [
-  { id: 'xinghuo', name: '北风内置', base: 'https://spark-api-open.xf-yun.com/v1', network: '国内可达', note: '官方内置·免费', rec: 'lite', builtinModel: 'lite', key: BF.ai._BUILTIN },
+  { id: 'xinghuo', name: '纸鸢内置', base: 'https://spark-api-open.xf-yun.com/v1', network: '国内可达', note: '官方内置·免费', rec: 'lite', builtinModel: 'lite', key: BF.ai._BUILTIN },
   { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com/v1', network: '国内可达', note: '深度求索，推理强', rec: 'deepseek-chat', key: '' },
   { id: 'qwen', name: '通义千问', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', network: '国内可达', note: '阿里云，中文强', rec: 'qwen-plus', key: '' },
   { id: 'kimi', name: 'Kimi', base: 'https://api.moonshot.cn/v1', network: '国内可达', note: '月之暗面，长文本', rec: 'moonshot-v1-8k', key: '' },

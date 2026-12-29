@@ -1,107 +1,108 @@
-/* L16. 导入格式注册表 —— 文件与在线两条通道共用的唯一分流点。
-   以前 EPUB / MOBI / PDF 在 importFile 与 importURL 里各写一条三元嗅探链，
-   再各写一份中文标签与解析分支：加一种格式要改两处，漏一处的表现是
-   「拖进去没反应」或「进度条写着 PDF 其实在解 HTML」。这里把
-   「认得什么（sniff）／怎么解（parse）／叫什么（label）／解出来怎么分章（chapterize）」
-   收成一张表，两条通道只负责取字节与报错。 */
-BF.fmt = {
-  /* 顺序即优先级：扩展名能定死的排前面。EPUB 的 sniff 认 PK(zip) 魔数，
-     会把所有 zip 容器都认领走，所以 DOCX / CBZ / FB2(.zip) 必须排在 epub 之前。 */
-  order: ['docx', 'odt', 'cbz', 'fb2', 'epub', 'pdb', 'mobi', 'pdf', 'html', 'markdown', 'rtf'],
-  labels: { docx: 'DOCX', odt: 'ODT', cbz: 'CBZ', fb2: 'FB2', epub: 'EPUB', pdb: 'PDB/PRC', mobi: 'MOBI', pdf: 'PDF', html: 'HTML', markdown: 'Markdown', rtf: 'RTF' },
+/* L17. DOCX 导入 —— 手解 zip（复用 BF.epub._unzip）→ word/document.xml → 段落抽取。
+   链路：按 <w:p> 切段 → 每段读 <w:pStyle> / <w:outlineLvl> 判标题级 →
+   顺次取 <w:t> 拼文本（<w:tab> 记空格、<w:br>/<w:cr> 记换行）→
+   有标题级就按它分章，没有就整篇交 BF.smart.chapters 兜底。
+   取舍（如实报）：只取文字——图片、批注、修订标记一律丢；表格按行抽 <w:t>，
+   单元格边界不补分隔符，读得出字但读不出表格的样子。 */
+BF.docx = {
+  sniff: function (buf, name) { return /\.docx$/i.test(String(name || '')); },
 
-  /* 无扩展名（或扩展名不在表内）的 zip：靠中央目录里的条目名分辨类型，
-     否则会被 EPUB 的「PK 魔数即认领」抢走，报成「EPUB 解析失败」误导用户。
-     只读条目名、不解压，同步完成；有扩展名时一律以扩展名为准（下方循环先跑）。 */
-  zipKind: function (buf) {
+  /* 段内文本：三种内联记号要就地还原，只取 <w:t> 会把换行与制表符全丢掉 */
+  _paraText: function (inner) {
+    const re = /<w:t\b[^>]*\/>|<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:(?:br|cr)\b[^>]*\/>/g;
+    let out = '', m;
+    while ((m = re.exec(inner))) {
+      if (m[1] != null) { out += m[1]; continue; }
+      const s = m[0];
+      if (s.indexOf('<w:tab') === 0) out += ' ';
+      else if (s.indexOf('<w:t') === 0) { /* 空 <w:t/>：不加字符 */ }
+      else out += '\n';                      /* <w:br> / <w:cr> */
+    }
+    return BF.epub._ent(out).replace(/[ \t\u00a0]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+  },
+
+  /* 标题级：w:val 里的数字（Heading1 / heading1 / 标题1 都认）；
+     没有标题样式才看 <w:outlineLvl>（0 起算，故 +1）。0 = 不是标题。 */
+  _level: function (inner) {
+    const sm = inner.match(/<w:pStyle\b[^>]*?w:val\s*=\s*"([^"]*)"/) ||
+      inner.match(/<w:pStyle\b[^>]*?w:val\s*=\s*'([^']*)'/);
+    if (sm) {
+      const v = sm[1] || '';
+      const m = v.match(/(?:^|[^a-z])(?:heading|head)[\s_-]*(\d)/i) || v.match(/标题\s*(\d)/) || v.match(/^h(\d)$/i);
+      if (m) return Number(m[1]);
+      return 0;
+    }
+    const om = inner.match(/<w:outlineLvl\b[^>]*?w:val\s*=\s*"(\d+)"/);
+    return om ? Number(om[1]) + 1 : 0;
+  },
+
+  _isTitleStyle: function (inner) {
+    const sm = inner.match(/<w:pStyle\b[^>]*?w:val\s*=\s*"([^"]*)"/) ||
+      inner.match(/<w:pStyle\b[^>]*?w:val\s*=\s*'([^']*)'/);
+    return !!sm && /^(?:title|标题)$/i.test((sm[1] || '').trim());
+  },
+
+  parse: async function (bytes) {
+    if (!bytes || bytes.length < 4) throw new Error('文件为空');
+    const files = await BF.epub._unzip(bytes);
+    const doc = files['word/document.xml'];
+    if (!doc) throw new Error('缺 word/document.xml（不是 DOCX）');
+    let xml = new TextDecoder('utf-8').decode(doc);
+    /* 表格语义（轮8）：原来表格里每个 <w:p> 都被当普通段落抓出，但单元格边界没有分隔符，
+       一行的「姓名｜年龄｜城市」读成一团「姓名年龄城市」。在单元格/行结束处插入
+       <w:t> 标记（包成 w:t 才能被 _paraText 取到），让表格按行列还原可读结构。
+       只在含表格的文档生效；无 w:tbl 时零影响。 */
+    if (xml.indexOf('<w:tbl') >= 0) {
+      xml = xml.replace(/<\/w:tc>/g, '<w:t> ｜ </w:t>')
+               .replace(/<\/w:tr>/g, '<w:t>\n</w:t>');
+    }
+
+    let title = '';
     try {
-      if (!buf || buf.length < 22 || buf[0] !== 0x50 || buf[1] !== 0x4b) return '';
-      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-      let eocd = -1;
-      const floor = Math.max(0, buf.length - 22 - 65535);
-      for (let i = buf.length - 22; i >= floor; i--) {
-        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      const core = files['docProps/core.xml'];
+      if (core) {
+        const m = new TextDecoder('utf-8').decode(core).match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/);
+        if (m) title = BF.epub._clean(m[1]);
       }
-      if (eocd < 0) return '';
-      const count = dv.getUint16(eocd + 10, true);
-      let p = dv.getUint32(eocd + 16, true);
-      const td = new TextDecoder('utf-8');
-      let docx = false, cbz = 0, epub = false, odt = false, entries = 0;
-      for (let n = 0; n < count && p + 46 <= buf.length; n++) {
-        if (dv.getUint32(p, true) !== 0x02014b50) break;
-        const nameLen = dv.getUint16(p + 28, true);
-        const extraLen = dv.getUint16(p + 30, true);
-        const cmtLen = dv.getUint16(p + 32, true);
-        const nm = td.decode(buf.subarray(p + 46, p + 46 + nameLen)).toLowerCase();
-        entries++;
-        if (nm === 'word/document.xml' || nm.indexOf('word/') === 0) docx = true;
-        if (nm === 'content.xml' && nm !== 'meta-inf/container.xml') odt = true;   /* content.xml 是 ODT 独有（EPUB 用 .xhtml） */
-        if (nm === 'meta-inf/container.xml' || /\.opf$/i.test(nm)) epub = true;
-        if (/\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$/i.test(nm)) cbz++;
-        p += 46 + nameLen + extraLen + cmtLen;
+    } catch (e) { title = ''; }
+
+    const paras = [];
+    const pre = /<w:p\b[^>]*?\/>|<w:p\b[^>]*?>([\s\S]*?)<\/w:p>/g;
+    let m;
+    while ((m = pre.exec(xml))) {
+      if (m[1] == null) continue;              /* 空段 <w:p/>：不产段落 */
+      const text = this._paraText(m[1]);
+      const isTitleStyle = this._isTitleStyle(m[1]);
+      if (!title && isTitleStyle && text) title = text;
+      paras.push({ text: text, lvl: isTitleStyle ? 0 : this._level(m[1]), skip: isTitleStyle });
+    }
+    if (!paras.some(function (p) { return p.text; })) throw new Error('没有可读正文');
+
+    /* 标题级：优先 1 级；只有 2 级时降级按 2 级切（Heading2 当章的文档很常见） */
+    let headLvl = 0;
+    for (const p of paras) if (p.lvl === 1) { headLvl = 1; break; }
+    if (!headLvl) for (const p of paras) if (p.lvl === 2) { headLvl = 2; break; }
+
+    if (headLvl) {
+      const chapters = [];
+      const lead = [];                          /* 第一个标题之前的段落（扉页 / 前言） */
+      let cur = null;
+      for (const p of paras) {
+        if (p.skip) continue;
+        if (p.lvl > 0 && p.lvl <= headLvl && p.text) {
+          if (cur) chapters.push(cur);
+          cur = { title: p.text.slice(0, 60), lines: [p.text] };
+        } else if (cur) { if (p.text) cur.lines.push(p.text); }
+        else if (p.text) lead.push(p.text);
       }
-      /* 判据互斥、优先级明确：docx 的 word/ > odt 的 content.xml > epub 的 opf/container > 图片占比高的 cbz */
-      if (docx) return 'docx';
-      if (odt) return 'odt';
-      if (epub) return 'epub';
-      if (cbz > 0 && cbz >= entries * 0.6) return 'cbz';
-      return '';
-    } catch (e) { return ''; }
-  },
-
-  sniff: function (buf, name) {
-    const nm = String(name || '');
-    /* ① 扩展名能定死的先定，保持原有行为。
-       注意 EPUB 的 sniff 带「PK 魔数即认领」兜底，会抢走所有无扩展名 zip；
-       这里对它只认扩展名，魔数那条路交给 ② 的 zipKind 细分。 */
-    for (let i = 0; i < this.order.length; i++) {
-      const f = this.order[i];
-      const ns = BF[f];
-      if (!ns || typeof ns.sniff !== 'function') continue;
-      if (f === 'epub') { if (/\.epub$/i.test(nm)) return 'epub'; continue; }
-      if (ns.sniff(buf, name)) return f;
+      if (cur) chapters.push(cur);
+      if (lead.length) chapters.unshift({ title: '前言', lines: lead });
+      const out = chapters.map(function (c) { return { title: c.title, content: c.lines.join('\n') }; })
+        .filter(function (c) { return c.content.replace(/\s+/g, '').length > 0; });
+      if (out.length) return { title: title, chapters: out };
     }
-    /* ② 扩展名未定案：若是 zip，按中央目录条目名细分（docx/cbz/epub），
-       避免无扩展名的 DOCX/CBZ 被误报成「EPUB 解析失败」。 */
-    if (buf && buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b) {
-      const kind = this.zipKind(buf);
-      if (kind && BF[kind]) return kind;
-      return 'epub';   /* 认不出的 zip 仍按 epub 兜底，报错文案不变 */
-    }
-    return '';
-  },
-
-  label: function (fmt) { return this.labels[fmt] || String(fmt || '').toUpperCase(); },
-
-  parse: function (fmt, buf) {
-    const ns = BF[fmt];
-    if (!ns || typeof ns.parse !== 'function') return Promise.reject(new Error('不支持的格式：' + fmt));
-    try { return Promise.resolve(ns.parse(buf)); }
-    catch (e) { return Promise.reject(e); }
-  },
-
-  /* 解析产物 → 章节。两条路：
-     ① 结构路 —— DOCX 的标题样式、HTML 的 h1-h3、FB2 的 section、Markdown 的 #、
-        CBZ 的图页，解析器自己就认得章界，直接交出去（与 EPUB 同一条待遇）；
-     ② 文本路 —— 只抽出纯文本的（MOBI / PDF，以及没分出结构的那几种），
-        统一交 BF.smart.chapters：与 TXT 导入同一条分章路，划线 / 朗读 / 搜索 /
-        坐标换算零适配，不为新格式另造一套分章。
-     乱码判据也收在这里：文本路必过（扫描件 PDF、坏编码 HTML 都靠它拦），
-     结构路与 CBZ 没有「乱码」可言，不白跑一遍。 */
-  chapterize: async function (fmt, parsed, what) {
-    const raw = (parsed && Array.isArray(parsed.chapters)) ? parsed.chapters.filter(function (c) {
-      /* 图片章没有文本正文，靠 img 字段认；文本章必须非空 */
-      return c && (c.img || String(c.content || '').trim());
-    }) : [];
-    if (raw.length) return raw;
-    const text = parsed && parsed.text;
-    if (!text || !String(text).trim()) throw new Error('没有可读正文');
-    const g = BF.library.garbleCheck(String(text), what || '内容');
-    if (g.blocked) throw new Error(g.report);
-    if (g.suspect) BF.library.garbleNotice(g.report);
-    const chs = await BF.smart.chapters(text);
-    if (!chs.length) throw new Error('分章结果为空');
-    return chs;
+    /* 没有标题结构（或结构里没分出正文）：整篇当纯文本，交统一分章器 */
+    return { title: title, text: paras.filter(function (p) { return p.text; }).map(function (p) { return p.text; }).join('\n') };
   },
 };
-/* 导入格式注册表 段结束 */
+/* DOCX 段结束 */

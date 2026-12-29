@@ -270,7 +270,7 @@ BF.library.importFiles = async function (files, batchOpts) {
       /* 对症建议：按第一条失败原因挑出口；认不出的给通用说法，不再一律甩锅编码。 */
       const _why = String(fails._why || '');
       let _tip = '可换一个文件重试，或检查文件是否完整';
-      if (/drm|加密|授权|encryption/i.test(_why)) _tip = '这像是受版权保护的文件，北风不支持打开加密电子书';
+      if (/drm|加密|授权|encryption/i.test(_why)) _tip = '这像是受版权保护的文件，纸鸢不支持打开加密电子书';
       else if (/zip|epub|docx|损坏|无效|corrupt/i.test(_why)) _tip = '文件可能已损坏或扩展名不对，确认后重试';
       else if (/编码|乱码|utf|decode|解码/i.test(_why)) _tip = '编码无法判定时，用记事本另存为 UTF-8 后重试';
       else if (/大小|上限|too large|MB/i.test(_why)) _tip = '文件超过大小上限，可拆分后再导入';

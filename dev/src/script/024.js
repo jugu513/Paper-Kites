@@ -8,7 +8,7 @@ BF.settings = (function () {
        默认「深色 · 夜墨」。 */
     appearance: 'dark', accent: 'red',
     /* 界面风格（材质轴 skinStyle）：apple=全站毛玻璃+胶囊按钮+8pt 间距；
-       mixed=苹果外壳 + 北风原生阅读页；default=原始朱砂书卷风。
+       mixed=苹果外壳 + 纸鸢原生阅读页；default=原始朱砂书卷风。
        落在 body 的 data-material 上，与明暗·色板那根轴（data-skin）分属性写，
        两者才不会互相覆盖。bw/qj 两套实验界面各由自己的 bwMode/qjMode
        开关决定，不归这一档。 */

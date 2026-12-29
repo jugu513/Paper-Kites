@@ -51,9 +51,9 @@ BF.log = (function () {
   function _echo(level, msg) {
     if (!_echoOn()) return;
     try {
-      if (level === 'error') console.error('[北风]', msg);
-      else if (level === 'warn') console.warn('[北风]', msg);
-      else console.log('[北风]', msg);
+      if (level === 'error') console.error('[纸鸢]', msg);
+      else if (level === 'warn') console.warn('[纸鸢]', msg);
+      else console.log('[纸鸢]', msg);
     } catch (e) {}
   }
   return {

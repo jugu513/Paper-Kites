@@ -1,197 +1,113 @@
-/* ================= 白噪音 ================= */
-BF.noise = (function () {
-  /* 外链音源（actions.google.com/sounds）有 403 失效风险，默认走本地合成
-     （AudioContext 生成白/粉/棕噪音，零网络依赖），
-     外链保留为可选「高质量音源」开关（设置 noiseUseRemote），失败自动降级本地。
-     API：toggle / stopAll / setVolume / active / stop。
-     起播/停止/调音量全部 GainNode 线性渐变（淡入 0.35s / 淡出 0.25s /
-     微调 0.08s）——阶跃赋值会产生可闻爆音与滑块拉链噪声。 */
-  const SOUNDS = [
-    { id: 'rain', label: '雨声', url: 'https://actions.google.com/sounds/v1/weather/rain_on_roof.ogg', local: 'pink' },
-    { id: 'waves', label: '海浪', url: 'https://actions.google.com/sounds/v1/water/waves_crashing_on_rocks.ogg', local: 'brown' },
-    { id: 'wind', label: '风声', url: 'https://actions.google.com/sounds/v1/ambiences/wind_through_leaves.ogg', local: 'pink' },
-    { id: 'birds', label: '鸟鸣', url: 'https://actions.google.com/sounds/v1/animals/birds_chirping.ogg', local: 'white' },
-    { id: 'cafe', label: '咖啡馆', url: 'https://actions.google.com/sounds/v1/ambiences/cafe_ambience.ogg', local: 'brown' },
-    { id: 'fire', label: '篝火', url: 'https://actions.google.com/sounds/v1/ambiences/outdoor_night.ogg', local: 'brown' },
-  ];
-  let _ctx = null, _playing = new Map(), _vol = 0.5;
-  /* 音量渐变常量（秒）。起播/停止/调音量直接跳变 GainNode 值会产生
-     可闻爆音（值阶跃即「啪」一声），滑块连续拖动时的阶跃还会叠加拉链噪声。
-     起播淡入、停止淡出、调音量短渐变，全部走 linearRampToValueAtTime。 */
-  const FADE_IN = 0.35, FADE_OUT = 0.25, FADE_NUDGE = 0.08;
-  /* 从当前值线性渐变到 to：先取消挂起的旧事件、把当前值钉成新起点再排目标，
-     连续调节（滑块拖动）不会互相打架。gain 不可用时静默跳过（调用方兜底）。 */
-  function _ramp(gain, to, secs) {
-    if (!gain || !gain.gain) return;
+/* ================= 阅读目标 ================= */
+BF.goal = (function () {
+  function get() { return BF.settings.num('readGoal', 30); }
+  /* focus_daily 读取端。专注结束时把时长（秒）
+     写入独立键 focus_daily（BF.focus._start，避免与阅读计时器
+     重复计数），此处读出今日分钟并入
+     todayMin，目标达成提示与「今日 X 分钟」显示随之含专注时长。
+     是否纳入改为可配（goalIncludeFocus，默认关）——
+     专注与阅读是两回事，默认不混计阅读目标口径；开启后
+     专注时长并入，目标达成判定随之含专注。
+     键经 K 表真源（BF.store.K.FOCUS_DAILY），
+     不散写字面键名。 */
+  function _focusTodayMin() {
+    if (!BF.settings.get('goalIncludeFocus')) return 0;
     try {
-      const now = _ctx ? _ctx.currentTime : 0;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setValueAtTime(gain.gain.value, now);
-      gain.gain.linearRampToValueAtTime(to, now + secs);
-    } catch (e) {}
+      const fd = BF.store.lsGet(BF.store.K.FOCUS_DAILY, {}) || {};
+      const k = BF.stats.todayKey();
+      return Math.round((fd[k] || 0) / 60);
+    } catch (e) { return 0; }
   }
-  function _ensureCtx() {
-    if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (_ctx.state === 'suspended') { try { _ctx.resume(); } catch (e) {} }
-    return _ctx;
+  /* 含尚未落盘的累计分钟，避免目标达成后要等 5 分钟 flush 才感知 */
+  function todayMin() { return BF.stats.todayDisplay() + _focusTodayMin(); }
+  /* 目标为 0 = 不设目标。数值读法走 num() 时 0 会如实落进来
+     （`parseInt(...)||30` 那种读法会把 0 当没设），这里必须跟着分叉：
+     除 0 会得到 Infinity% 、check 也会立刻判「已达成」。 */
+  function noGoal() { return get() <= 0; }
+  function pct() {
+    if (noGoal()) return 0;
+    return Math.min(100, Math.round(todayMin() / get() * 100));
   }
-  /* 本地合成噪音：白噪音（均匀随机）→ 粉噪音（一阶低通滤波，更柔和）→ 棕噪音（更强低通，更低沉）。
-     生成 3 秒 buffer 循环播放，零网络、零体积。 */
-  function _synth(kind) {
-    const ctx = _ensureCtx();
-    const dur = 3, sr = ctx.sampleRate, len = Math.floor(dur * sr);
-    const buf = ctx.createBuffer(1, len, sr);
-    const data = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      let v = w;
-      if (kind === 'pink') {
-        /* 粉噪音：Paul Kellet 一阶滤波近似 */
-        b0 = 0.997 * b0 + 0.997 * w * 0.025;
-        b1 = 0.985 * b1 + 0.985 * w * 0.1;
-        v = (b0 + b1 + w) / 3;
-      } else if (kind === 'brown') {
-        /* 棕噪音：积分 + 归一化（防漂移） */
-        last = (last + 0.02 * w) / 1.02;
-        v = last * 3.5;
-      }
-      data[i] = v;
-    }
-    return buf;
-  }
-  /* 本地播放入口：id 对应的本地合成 buffer 循环播放 */
-  function _playLocal(id, s) {
-    const ctx = _ensureCtx();
-    const gain = ctx.createGain();
-    gain.gain.value = 0;                 /* 从 0 起，淡入到当前音量，杜绝起播爆音 */
-    const src = ctx.createBufferSource();
-    src.buffer = _synth(s.local || 'white');
-    src.loop = true;
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.start();
-    _ramp(gain, _vol, FADE_IN);
-    _playing.set(id, { src, gain, local: true });
-    BF.noti.info('白噪音 · ' + s.label + '（本地合成）');
-  }
-  function play(id) {
-    const ctx = _ensureCtx();
-    const s = SOUNDS.find(x => x.id === id);
-    if (!s || _playing.has(id)) return;
-    /* 默认走本地合成（零网络依赖）。仅当用户显式开启 noiseUseRemote 才尝试外链。 */
-    const useRemote = BF.settings.get('noiseUseRemote') === true;
-    if (!useRemote) { _playLocal(id, s); return; }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      BF.noti.info('白噪音 · ' + s.label + '（离线，本地合成）');
-      _playLocal(id, s);
-      return;
-    }
-    /* 占位对象同时当「本轮加载」的凭据：加载期间用户 stop / 再次 toggle 会替换或删除
-       _playing[id]，异步回调必须只认自己这一轮，否则「关掉了却又响起来」、
-       或两轮失败各自降级本地合成导致叠加播放。 */
-    const ticket = { pending: true };
-    _playing.set(id, ticket);
-    const gain = ctx.createGain();
-    gain.gain.value = 0;                   /* 等音频真正解码到达再淡入，加载期间保持静音 */
-    /* 外链档在本机 6/6 全部超时（actions.google.com 不可达），
-       而原来的 fetch 不带超时：点一下就是一段没有任何反馈的静音。
-       现在 8s 硬顶 + 先说「正在载入在线音源」，失败把降级这件事讲出来。 */
-    const nCtrl = new AbortController();
-    const nTimer = BF.timers.timeout(function () { try { nCtrl.abort(); } catch (e) {} }, 8000);
-    BF.noti.info('白噪音 · ' + s.label + '（正在载入在线音源）');
-    fetch(s.url, { signal: nCtrl.signal }).then(r => r.arrayBuffer()).then(buf => ctx.decodeAudioData(buf)).then(function (audioBuf) {
-      nTimer();
-      const p = _playing.get(id);
-      if (p !== ticket) return;             /* 这一轮已被 stop / 重新 toggle 取代，丢弃当次播放 */
-      const src = ctx.createBufferSource();
-      src.buffer = audioBuf;
-      src.loop = true;
-      src.connect(gain);
-      gain.connect(ctx.destination);
-      src.start();
-      _ramp(gain, _vol, FADE_IN);          /* 在线音源同样淡入（目标取当前音量） */
-      _playing.set(id, { src, gain, local: false });
-      BF.noti.info('白噪音 · ' + s.label + '（在线音源）');
-    }).catch(function (e) {
-      /* 外链失败：降级到本地合成，并把「降级了、为什么」说出来 */
-      nTimer();
-      /* 用户已经停掉或重新开始这一档时，这轮失败不该再翻动 _playing：
-         否则「关掉的又响起来」，或两轮都失败时各自降级本地、叠成两份声音。 */
-      if (_playing.get(id) !== ticket) return;
-      _playing.delete(id);
-      BF.err.report('noise:' + id + ':remote', e);
-      BF.log.warn('白噪音外链失败，已降级本地合成：' + s.id);
-      BF.noti.warn('在线音源载入失败（超时或不可达），已改用本地合成');
-      _playLocal(id, s);
-    });
-  }
-  /* 淡出后延迟真正停止。直接 src.stop() 会把声音一刀切断（爆音）；
-     淡出期间音源仍在播但已从 _playing 摘除——toggle 快速关开时旧音源自然
-     淡出、新音源淡入，不叠加不卡顿。延迟停止走 BF.timers（定时器治理，
-     不造裸 setTimeout）。 */
-  function _fadeOutAndStop(p) {
-    if (!p) return;
-    if (p.gain && p.src) {
-      _ramp(p.gain, 0.0001, FADE_OUT);
-      const src = p.src, gain = p.gain;
-      BF.timers.timeout(function () {
-        try { src.stop(); } catch (e) {}
-        try { gain.disconnect(); } catch (e) {}
-      }, Math.round(FADE_OUT * 1000) + 60);
-    } else {
-      /* pending 占位（外链加载中）：没有可停的音源，fetch 回来时按 _playing 缺失丢弃 */
-      try { if (p.src) p.src.stop(); } catch (e) {}
-      try { if (p.gain) p.gain.disconnect(); } catch (e) {}
+  let _notifiedToday = '';
+  function check() {
+    const today = todayMin();   /* 用含未落盘累计的值，否则目标达成要等 5 分钟 flush 才感知 */
+    if (noGoal()) return;       /* 未设目标不判达成，也不每天弹一次「已达成」 */
+    const key = BF.stats.todayKey();
+    if (today >= get() && _notifiedToday !== key) {
+      _notifiedToday = key;
+      /* BF.next.afterGoal 接线：达成态 toast 带下一步动作，
+         与 afterBackup 同一契约。 */
+      BF.noti.success('今日阅读目标已达成（' + today + ' 分钟）',
+        (BF.next && BF.next.afterGoal) ? BF.next.afterGoal() : undefined);
     }
   }
-  function stop(id) {
-    const p = _playing.get(id);
-    if (!p) return;
-    _playing.delete(id);
-    _fadeOutAndStop(p);
+  function render() {
+    const el = document.getElementById('goal-display');
+    if (!el) return;
+    el.innerHTML = '<div style="font-size:13px">今日 ' + todayMin() + ' 分钟' +
+      (noGoal() ? '（未设目标）' : ' / 目标 ' + get() + ' 分钟') + '</div>' +
+      '<div style="height:6px;background:var(--bg-input);border-radius:3px;margin-top:6px;overflow:hidden"><div style="height:100%;width:' + pct() + '%;background:var(--accent);border-radius:3px"></div></div>';
   }
-  function toggle(id) {
-    if (_playing.has(id)) stop(id); else play(id);
-    return _playing.has(id);
-  }
-  function setVolume(v) {
-    _vol = v;
-    /* 音源异步加载期间 _playing 里是 pending 占位（无 gain），操作前必须判 p.gain，
-       否则 TypeError 会中断整个 forEach，导致其他音源也调不了音量。
-       调音量走短渐变（80ms），滑块连续拖动不产生拉链噪声；
-       渐变从当前值接续，中途改方向不跳。 */
-    _playing.forEach(function (p) { if (p && p.gain) _ramp(p.gain, v, FADE_NUDGE); });
-  }
-  function stopAll() {
-    const ps = [..._playing.entries()];
-    _playing.clear();
-    if (!ps.length) { if (_ctx) { try { _ctx.suspend(); } catch (e) {} } return; }
-    /* 先淡出再挂起——直接 suspend() 会把播放中的声音一刀切断（爆音），
-       且淡出期间用户若重新播放，挂起必须让位（_playing 非空则不挂起）。 */
-    ps.forEach(function (e) { _fadeOutAndStop(e[1]); });
-    BF.timers.timeout(function () {
-      if (_playing.size) return;
-      if (_ctx) { try { _ctx.suspend(); } catch (e) {} }
-    }, Math.round(FADE_OUT * 1000) + 80);
-  }
-  function active() { return [..._playing.keys()]; }
-  /* 后台标签页治理（第22轮）：切走后声音继续响、AudioContext 空转烧 CPU，
-     且用户往往忘了自己在放白噪音。切到 hidden 暂停 ctx（声音随即停），
-     回到 visible 时只在「还有活跃音源」的前提下恢复——用户主动 stop 过的
-     不会被误恢复。与 stopAll 的挂起共用同一个 ctx，不另起一套。 */
-  function pauseCtx() { if (_ctx) { try { _ctx.suspend(); } catch (e) {} } }
-  function resumeCtx() { if (_ctx && active().length) { try { _ctx.resume(); } catch (e) {} } }
-  function onVisibility() {
-    if (!_ctx) return;                       /* 从未起播，无事可做 */
-    if (document.visibilityState === 'hidden') pauseCtx();
-    else if (document.visibilityState === 'visible') resumeCtx();
-  }
-  try { document.addEventListener('visibilitychange', onVisibility); } catch (e) {}
-  /* play 必须在导出列表里：专注自动白噪音联动
-     （BF.focus._applyAutoNoise 调 BF.noise.play('rain')）——
-     play 缺失时调用即抛 TypeError，被 catch (e) {}
-     静默吞掉，用户只看到「专注中」却永远听不到声音。 */
-  return { SOUNDS, play, toggle, stopAll, setVolume, active, stop };
+  return { get, todayMin, pct, check, render, noGoal };
 })();
-
+/* 未达成收束。当日 22:00 若已设目标且实际 <50%，提一次
+   「今天还差 N 分钟」。只在每次启动时排**当次会话**的一个一次性定时器
+   （BF.timers.timeout，不常驻、不隔天接力）；启动时已过 22:00 不补提
+   （深夜打开 app 再弹「你还没读书」是打扰不是提醒）。 */
+BF.goal.scheduleNightlyCheck = function () {
+  try {
+    const now = new Date();
+    const at = new Date(now); at.setHours(22, 0, 0, 0);
+    const ms = at.getTime() - now.getTime();
+    if (ms <= 0) return;
+    BF.timers.timeout(function () {
+      try {
+        if (BF.goal.noGoal()) return;   /* 未设目标不判达成，同 check 的守卫 */
+        /* 与 check()/pct()/render() 统一用 todayMin()（含未落盘 + 可选专注）：
+           原来夜间提醒读 todayDisplay()，开启「目标纳入专注」后白天弹「已达成」，
+           22:00 又按不含专注的值弹「还差 N 分钟」，同一目标两套口径自相矛盾。 */
+        const got = BF.goal.todayMin();
+        const need = BF.goal.get();
+        if (got < need * 0.5) {
+          BF.noti.warn('今天还差 ' + Math.max(1, need - got) + ' 分钟达成阅读目标（当前 ' + got + ' 分钟）');
+        }
+      } catch (e) { BF.err.report('goal.nightCheck', e); }
+    }, ms);
+  } catch (e) { BF.err.report('goal.nightSchedule', e); }
+};
+/* focus.onChange 的真实订阅者：专注状态变化（开始/暂停/结束/休息切换）
+   会改变「今日投入」口径（focus_daily 写入），目标面板随之重渲染。
+   注意 onChange 实际由 _render 末尾触发，计时中每秒刻度都会调用——
+   statsPanel.render 开头无条件 lsGet(DAILY)，每秒一次存储读 +
+   goal.render 每秒一次 DOM 重绘。因此订阅回调内做分钟级数值比对
+   （状态 + 当前段已过分钟，_focusMinuteSig）——专注分钟数变化
+   （开始/结束/休息切换/分钟进位）才执行下游，每秒刻度不触发
+   无谓渲染与存储读取。 */
+function _focusMinuteSig() {
+  const st = (BF.focus && BF.focus.state) ? BF.focus.state() : null;
+  if (!st) return 'idle:0';
+  const _m = Math.floor(((st.total || 0) - (st.left || 0)) / 60);
+  return st.state + ':' + _m;
+}
+/* 达成判定与统计重绘合用一个订阅：一份分钟级签名、一次比对——
+   拆成两个订阅者就各持一份签名、各订阅一次 onChange，
+   等于两个独立的「每秒比对、分钟级放行」判定在重复劳动。
+   两个消费者各自 try/catch，互不因对方异常而跳过。 */
+let _lastFocusSig = null;
+BF.focus.onChange(function () {
+  const _sig = _focusMinuteSig();
+  if (_sig === _lastFocusSig) return;   /* 分钟级比对：秒刻度不触发 */
+  _lastFocusSig = _sig;
+  try {
+    if (BF.goal && BF.goal.render) BF.goal.render();
+    /* 目标纳入专注开启时，专注时长并入今日口径，
+       达标判定随之触发（check 有日守卫，同日不重复通知） */
+    if (BF.goal && BF.goal.check) BF.goal.check();
+  } catch (e) { BF.err.report('goal.minuteTick', e); }
+  try {
+    /* 统计栏消费端：专注状态变化改写「今日专注」口径
+       （专注结束写入 focus_daily），统计栏随之重渲染，
+       无需手动重开面板。 */
+    if (BF.statsPanel && BF.statsPanel.render) BF.statsPanel.render();
+  } catch (e) { BF.err.report('stats.minuteTick', e); }
+});

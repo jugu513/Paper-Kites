@@ -2,13 +2,13 @@
    标注导出/导入按 W3C Web Annotation 数据模型（JSON-LD，
    @context: http://www.w3.org/ns/anno.jsonld）。
    BF.cfi 的 {si,so,text,before,after,len} 与 TextPositionSelector
-   + TextQuoteSelector 同构，北风段定位经
+   + TextQuoteSelector 同构，纸鸢段定位经
    FragmentSelector 导出，构成三层锚点冗余（参照 EPUB 阅读器实践：
    多锚点互为兜底，单一锚点错位不致整条失效）：
    ① TextQuoteSelector：exact/prefix/suffix 文本引用锚
    ② TextPositionSelector：start/end 章内字符偏移锚
    ③ FragmentSelector：ch{章}/p{段}/s{段内偏移}/l{长度}/f{指纹}
-     段定位锚（北风 loc 唯一实现映射，精确抗段落重排）
+     段定位锚（纸鸢 loc 唯一实现映射，精确抗段落重排）
    导出补齐 charOffset/color/status（数据模型已有这些字段，导出不得缺失）。
    导入对配不上的标注给明确报告、
    不静默丢弃（来源书不一致/章节越界/三层锚定全失败
@@ -71,7 +71,7 @@ BF.ann = (function () {
     /* body：划线的批注 / 书签与便签的文本 / 生词的词 */
     const body = kind === 'hl' ? (rec.note || '') : kind === 'vocab' ? (rec.word || '') : text;
     if (body) ann.body = { type: 'TextualBody', value: body, format: 'text/plain' };
-    /* 北风扩展：补齐 charOffset/color/status 等数据模型字段。
+    /* 纸鸢扩展：补齐 charOffset/color/status 等数据模型字段。
        chapterIdx 仅当记录确有时写入——无位置便签无章节，
        写入 0 会让导入侧误判为「有章节」而去定位（配不上） */
     ann.bf = { kind: kind };

@@ -2,7 +2,7 @@
    在 BF.boot._enter 的各阶段之间插桩，记录分段耗时；没有插桩时启动耗时无法定位。
    为什么不用 performance.mark/measure：
      ① mark 会把 name 堆进 performance.getEntriesByName，用户自己开Performance 面板
-        会看到一堆 bf_boot_* 条目，噪音；
+        会看到一堆 pk_boot_* 条目，噪音；
      ② 诉求是「阶段 → 毫秒」的固定结构，自己存更直接。
    仅记录、不做性能断言，失败静默（perf.now 在极端环境可能不存在）。 */
 BF.trace = (function () {

@@ -168,7 +168,7 @@ BF.theme = {
    值域见 024.js DEFAULTS.uiStyle 与 040.js regEnum；默认 classic 不落属性，
    即当前界面原封不动——用户主动切 gazette 才换脸，随时可切回。 */
 BF.uiStyle = {
-  OPTS: [['classic', '经典（北风现行界面）'], ['gazette', '刊 · GAZETTE（印刷编辑风）']],
+  OPTS: [['classic', '经典（纸鸢现行界面）'], ['gazette', '刊 · GAZETTE（印刷编辑风）']],
   get() { const v = BF.settings.get('uiStyle'); return v === 'gazette' ? 'gazette' : 'classic'; },
   opts() { return BF.uiStyle.OPTS; },
   label(k) { const hit = BF.uiStyle.OPTS.find(function (o) { return o[0] === k; }); return hit ? hit[1] : k; },

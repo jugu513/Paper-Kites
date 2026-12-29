@@ -71,7 +71,7 @@ BF.ai.PROXY_SRC_FN = async function () {
       res.setHeader('Access-Control-Max-Age', '600');
       res.writeHead(204); res.end(); return;
     }
-    if (req.method === 'GET' && (req.url === '/' || req.url === '/health') && !req.headers['x-proxy-target'] && !/[?&]to=/.test(String(req.url || ''))) { send(200, { ok: true, name: 'beifeng-proxy', version: 1 }); return; }
+    if (req.method === 'GET' && (req.url === '/' || req.url === '/health') && !req.headers['x-proxy-target'] && !/[?&]to=/.test(String(req.url || ''))) { send(200, { ok: true, name: 'zhiyuan-proxy', version: 1 }); return; }
     let target = '';
     const done = function (code, obj) { send(code, obj); };
     (async function () {
@@ -101,18 +101,115 @@ BF.ai.PROXY_SRC_FN = async function () {
   });
   server.on('error', function (e) { console.log('启动失败：' + (e && e.code === 'EADDRINUSE' ? '端口 ' + PORT + ' 已被占用（可能已经开着一个转发器）' : e.message)); process.exit(1); });
   server.listen(PORT, '127.0.0.1', function () {
-    console.log('北风本机转发器已启动：http://127.0.0.1:' + PORT);
-    console.log('保持本窗口开着，回到北风「设置 → AI 服务」填这个地址并点「探测各服务商」。按 Ctrl+C 停止。');
+    console.log('纸鸢本机转发器已启动：http://127.0.0.1:' + PORT);
+    console.log('保持本窗口开着，回到纸鸢「设置 → AI 服务」填这个地址并点「探测各服务商」。按 Ctrl+C 停止。');
   });
 };
 /* 导出成品：函数原文外层包一对括号再自执行 —— 匿名函数声明放在语句位置是
    语法错误（Function statements require a function name），必须当表达式求值。 */
 BF.ai.proxySource = function () {
-  return '/* 北风本机转发器 · 由「设置 → AI 服务 → 导出转发脚本（Node 版）」生成\n' +
-    '   用法：node beifeng-proxy.mjs [端口]（默认 8792，只监听 127.0.0.1）\n' +
+  return '/* 纸鸢本机转发器 · 由「设置 → AI 服务 → 导出转发脚本（Node 版）」生成\n' +
+    '   用法：node zhiyuan-proxy.mjs [端口]（默认 8792，只监听 127.0.0.1）\n' +
     '   它只代跑一次 HTTP 请求并补 CORS 头，不存正文、不存凭据、不受理非本机来源。 */\n' +
     '(' + String(BF.ai.PROXY_SRC_FN) + '\n)();\n';
 };
 BF.ai.proxyBat = function () {
-  return '@echo off\r\nrem 北风本机转发器：双击启动，关掉本窗口即停止\r\ncd /d "%~dp0"\r\nnode beifeng-proxy.mjs\r\npause\r\n';
+  return '@echo off\r\nrem 纸鸢本机转发器：双击启动，关掉本窗口即停止\r\ncd /d "%~dp0"\r\nnode zhiyuan-proxy.mjs\r\npause\r\n';
+};
+
+BF.ai.proxyPs1 = function () {
+  /* 白名单主机在导出时算定：这段跑在网关之前，只能走公开面拿端点 */
+  let host = '';
+  try {
+    const p = BF.ai.currentProvider();
+    const base = (p && p.id === 'custom') ? String(BF.settings.get('aiEndpoint') || '') : ((p && p.base) || '');
+    host = new URL(base).host;
+  } catch (e) { host = ''; }
+  const L = [
+    '# Beifeng local forwarder (no Node needed). Loopback only, single target host.',
+    'param([int]$Port = 8796, [string]$AllowHost = ' + "'" + host + "'" + ')',
+    '$ErrorActionPreference = "Stop"',
+    'Add-Type -AssemblyName System.Net.Http | Out-Null',
+    '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12',
+    'if (-not $AllowHost) { Write-Host "No target host baked in: pick the AI provider in Beifeng, then export again."; exit 1 }',
+    '$listener = New-Object System.Net.HttpListener',
+    '$listener.Prefixes.Add("http://127.0.0.1:" + $Port + "/")',
+    'try { $listener.Start() } catch { Write-Host ("start failed: " + $_.Exception.Message); exit 1 }',
+    'Write-Host ("Beifeng forwarder  http://127.0.0.1:" + $Port + "  ->  " + $AllowHost)',
+    'Write-Host "Keep this window open. Press Ctrl+C or close it to stop."',
+    '$client = New-Object System.Net.Http.HttpClient',
+    'while ($listener.IsListening) {',
+    '  $ctx = $listener.GetContext()',
+    '  $res = $ctx.Response',
+    '  try {',
+    '    $req = $ctx.Request',
+    '    $origin = [string]$req.Headers["Origin"]',
+    '    if ($origin) { $res.AddHeader("Access-Control-Allow-Origin", $origin); $res.AddHeader("Vary", "Origin") }',
+    '    if ($req.HttpMethod -eq "OPTIONS") {',
+    '      $res.AddHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS")',
+    '      $res.AddHeader("Access-Control-Allow-Headers", "authorization,content-type,api-key")',
+    '      $res.AddHeader("Access-Control-Max-Age", "600")',
+    '      $res.StatusCode = 204; $res.Close(); continue',
+    '    }',
+    '    $to = [string]$req.QueryString["to"]',
+    '    $u = New-Object System.Uri($to)',
+    /* 白名单比对必须用 Authority（主机+端口），不能用 Host：.NET 的 Uri.Host 不带端口，
+       而白名单是按 URL.host 生成的（带端口）。用 Host 比时，凡是写明端点的目标
+       （http://127.0.0.1:8899、https://内网机:8443）两边永远对不上，一律 403。 */
+    '    if ([string]$u.Authority -ne $AllowHost) {',
+    '      Write-Host ("refused: " + [string]$u.Authority)',
+    '      $res.StatusCode = 403',
+    '      $bad = [Text.Encoding]::UTF8.GetBytes(' + "'{\"ok\":false,\"error\":\"host not allowed\"}'" + ')',
+    '      $res.OutputStream.Write($bad, 0, $bad.Length); $res.Close(); continue',
+    '    }',
+    '    $msg = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, $to)',
+    '    if ($req.HttpMethod -eq "GET") { $msg.Method = [System.Net.Http.HttpMethod]::Get }',
+    '    foreach ($h in @("authorization", "api-key", "content-type")) {',
+    '      $v = [string]$req.Headers[$h]',
+    '      if ($v) { [void]$msg.Headers.TryAddWithoutValidation($h, $v) }',
+    '    }',
+    '    if ($req.HttpMethod -ne "GET" -and $req.HasEntityBody) {',
+    '      $ms = New-Object System.IO.MemoryStream',
+    '      $req.InputStream.CopyTo($ms)',
+    '      $body = $ms.ToArray()',
+    '      if ($body.Length -gt 8388608) { throw "request body too large" }',
+    '      $sc = New-Object System.Net.Http.ByteArrayContent(,$body)',
+    '      $ct = [string]$req.Headers["Content-Type"]',
+    '      if ($ct) { [void]$sc.Headers.TryAddWithoutValidation("Content-Type", $ct) }',
+    '      $msg.Content = $sc',
+    '    }',
+    '    $resp = $client.SendAsync($msg, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()',
+    '    $res.StatusCode = [int]$resp.StatusCode',
+    '    $res.AddHeader("X-Proxy-Status", [string][int]$resp.StatusCode)',
+    '    if ($resp.Content.Headers.ContentType) { $res.ContentType = $resp.Content.Headers.ContentType.ToString() }',
+    '    $rs = $resp.Content.ReadAsStreamAsync().GetAwaiter().GetResult()',
+    '    $os = $res.OutputStream',
+    '    $buf = New-Object byte[] 16384',
+    '    while ($true) {',
+    '      $n = $rs.Read($buf, 0, $buf.Length)',
+    '      if ($n -le 0) { break }',
+    '      $os.Write($buf, 0, $n)',
+    '      $os.Flush()',
+    '    }',
+    '    $os.Close()',
+    '    Write-Host ("ok " + [int]$resp.StatusCode + "  " + [string]$u.Authority + $u.PathAndQuery)',
+    '  } catch {',
+    '    Write-Host ("failed: " + $_.Exception.Message)',
+    '    try { $res.StatusCode = 502; $e = [Text.Encoding]::UTF8.GetBytes(' + "'{\"ok\":false,\"error\":\"forward failed\"}'" + '); $res.OutputStream.Write($e, 0, $e.Length); $res.Close() } catch {}',
+    '  }',
+    '}',
+    '$listener.Stop()'
+  ];
+  return L.join('\r\n') + '\r\n';
+};
+BF.ai.proxyBatNoNode = function () {
+  return '@echo off\r\n' +
+    'chcp 65001 >nul\r\n' +
+    'cd /d "%~dp0"\r\n' +
+    'echo 纸鸢本机转发器 · 免安装版（用系统自带 PowerShell，不需要 Node）\r\n' +
+    'echo 只监听 127.0.0.1，且只转发到导出时选定的那一家服务商；其余目标一律 403。\r\n' +
+    'echo 凭据与正文都不写日志。关闭本窗口即停止。\r\n' +
+    'echo.\r\n' +
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "zhiyuan-proxy.ps1" %*\r\n' +
+    'pause\r\n';
 };

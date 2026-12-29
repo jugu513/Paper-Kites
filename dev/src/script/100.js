@@ -38,7 +38,7 @@ BF.tts.setMediaMeta = function () {
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t,
     artist: (b && b.title) || '未命名书籍',
-    album: '北风',
+    album: '纸鸢',
   });
 };
 BF.tts.mediaSessionInit = function () {
@@ -67,6 +67,6 @@ BF.tts.mediaSessionTeardown = function () {
 };
 
 /* ============================================================
-   北风 · tts 域（三）：设置联动 / 试听 / 选区朗读 / 初始化
+   纸鸢 · tts 域（三）：设置联动 / 试听 / 选区朗读 / 初始化
    ============================================================ */
 

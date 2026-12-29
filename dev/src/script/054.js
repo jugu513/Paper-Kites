@@ -157,7 +157,7 @@ BF.library.downloadBookMarkdown = async function (id) {
     const _date = _d.getFullYear() + '-' + String(_d.getMonth() + 1).padStart(2, '0') + '-' + String(_d.getDate()).padStart(2, '0');
     let md = '# ' + (b.title || '未命名') + '\n\n';
     if (b.author) md += '> 作者：' + b.author + '\n';
-    md += '> 导出：北风阅读器 · ' + _date + ' · ' + (b.totalChapters || 0) + ' 章\n\n---\n\n';
+    md += '> 导出：纸鸢阅读器 · ' + _date + ' · ' + (b.totalChapters || 0) + ' 章\n\n---\n\n';
     let _miss = 0;
     for (let i = 0; i < (b.totalChapters || 0); i++) {
       const title = (titles && titles[i]) || '第' + (i + 1) + '章';
@@ -174,7 +174,7 @@ BF.library.downloadBookMarkdown = async function (id) {
 };
 
 /* ============================================================
-   北风 · library 域增强：导入进度 / 拖拽 / 剪贴板 / URL / 标签
+   纸鸢 · library 域增强：导入进度 / 拖拽 / 剪贴板 / URL / 标签
    （缺失的 3 项新增导入通道）
    ============================================================ */
 

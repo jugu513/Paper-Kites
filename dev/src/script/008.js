@@ -4,7 +4,7 @@
      ① 导入书籍是纯主线程任务（不进 Worker 池），若只查 workerPool 就看不见它；
      ② 两个数据源会让「有没有卡住」这个问题需要合并两处才能回答。
    采用 tasks Map + add/done/list/active 的思路，
-   但北风这边是跨主线程/Worker 两条链路，所以 kind 字段用来区分。 */
+   但纸鸢这边是跨主线程/Worker 两条链路，所以 kind 字段用来区分。 */
 BF.jobs = (function () {
   var _seq = 0, _m = new Map();
   /* 事件流：记录任务生命周期事件，运维台可见 */

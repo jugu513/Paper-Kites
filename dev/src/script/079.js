@@ -2,7 +2,7 @@
    来源：Readest 的 HLC（Hybrid Logical Clock）。
    标注 ID 带时序：毫秒 base36 + 同毫秒 counter + deviceId，
    多标签/多设备合并时有确定的先后依据（不依赖系统时间一致）。
-   北风单机场景下主要价值：标注 ID 全局唯一且可排序。 */
+   纸鸢单机场景下主要价值：标注 ID 全局唯一且可排序。 */
 BF.hlc = (function () {
   var _last = 0, _counter = 0;
   /* 会话段每次加载重新生成：设备指纹跨标签共享、counter 又每页从 0 起，

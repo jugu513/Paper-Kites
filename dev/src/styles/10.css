@@ -2258,7 +2258,7 @@ body[data-ui="gazette"].has-tabbar:not(.bw) #bf-tabbar {
     border-top: 0; border-bottom: 1px solid var(--border);
   }
 body[data-ui="gazette"].has-tabbar:not(.bw) #bf-tabbar::before {
-    content: '北风';
+    content: '纸鸢';
     font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: 5px;
     color: var(--text);
     display: inline-flex; align-items: center;
@@ -2890,7 +2890,7 @@ body[data-ui="gazette"] .home-right {
   position: relative;
 }
 body[data-ui="gazette"] .home-right::before {
-  content: '北风 · 阅刊   第 ' counter(day, decimal-leading-zero) ' 期';
+  content: '纸鸢 · 阅刊   第 ' counter(day, decimal-leading-zero) ' 期';
   counter-reset: day;
   display: block; font-family: var(--serif); font-size: 11px; letter-spacing: .34em;
   color: var(--text-weak); border-bottom: 1px solid var(--border);

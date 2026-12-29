@@ -62,7 +62,7 @@ BF.fsync = (function () {
      支持 showDirectoryPicker 时可把 OPFS 逻辑根改绑到用户选的目录；不支持/取消/权限
      失效时静默回落内置 OPFS，绝不承诺做不到的事。句柄存独立 IDB 小库（不依赖
      BF.store，避免 initBackend 里 store 尚未构造完的循环依赖）。 */
-  const RH_DB = 'bf_fsa_root', RH_STORE = 'handle', RH_KEY = 'root';
+  const RH_DB = 'pk_fsa_root', RH_STORE = 'handle', RH_KEY = 'root';
   function _rhOpen() {
     return new Promise(function (res, rej) {
       try {

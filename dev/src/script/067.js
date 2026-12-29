@@ -117,7 +117,7 @@ BF.reader.showReviewCard = function () {
 BF.reader.saveProgress = async function (force) {
   const b = BF.reader.state.book;
   if (!b) return;
-  /* 阅读进度走轻量键 bf_reading_state（书级），不再每 20s 全量重写 books_meta。
+  /* 阅读进度走轻量键 pk_reading_state（书级），不再每 20s 全量重写 books_meta。
      结构性字段（totalChapters 等）仍留在 books_meta，进度归进度、结构归结构。
      books_meta 仅保留当前章+最后阅读时间的写回（离开阅读页/关标签时才写，频率极低）。 */
   /* READING_STATE 走 mutate 串行写，消除「读→改→写」竞态。

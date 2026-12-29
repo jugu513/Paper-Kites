@@ -86,7 +86,7 @@ BF.tts.CAPS = {
        probe 真出一次门（force 时才跑；调用方负责不让它消耗配额） */
     unconfigured: function () { return !BF.tts.mimo.enabled(); },
     probe: function () {
-      return BF.tts.mimo.synthesize('北风健康探针。', BF.tts.mimo.voiceId(), BF.tts.mimo.format())
+      return BF.tts.mimo.synthesize('纸鸢健康探针。', BF.tts.mimo.voiceId(), BF.tts.mimo.format())
         .then(function () { return { ok: true }; });
     },
     synth: function (t) { return BF.tts.mimo.synthesize(t, BF.tts.mimo.voiceId(), BF.tts.mimo.format()); },
@@ -124,7 +124,7 @@ BF.tts.CAPS = {
     synth: function (t) { return BF.tts.google.synthesize(t); },
     unconfigured: function () { return false; },   /* 无需密钥，永不判「没配好」 */
     probe: function () {
-      return BF.tts.google.synthesize('北风健康探针。').then(function () { return { ok: true }; })
+      return BF.tts.google.synthesize('纸鸢健康探针。').then(function () { return { ok: true }; })
         .catch(function (e) { return { ok: false, reason: (e && e.reason) || '探测失败' }; });
     },
     guideB: '。根因：谷歌翻译朗读是非官方公开接口，可能被限流或改了协议；它不保证稳定，换密钥无意义。可改用 Edge / MiMo / 浏览器语音。',

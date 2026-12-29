@@ -1,61 +1,66 @@
-/* ================= C11 余量项：标注 Obsidian 回链导出 =================
-   标注导出为 Obsidian 可回链格式：Markdown 链接
-   [[书名#第N章]] + 块引用（> 原文随行）。
-   口径说明：北风 loc 是章内段偏移，Obsidian 块 ID
-   体系无对应物——回链粒度到章级，原文以块引用
-   随行（不伪造块 ID）。当前书标注四类全量导出。 */
-BF.ai.obsidianExport = async function () {
-  const bid = BF.appState.currentBookId;
-  const book = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).find(function (b) { return b && b.id === bid; });
-  if (!book) { BF.noti.warn('请先打开一本书'); return; }
-  const hls = BF.store.lsGetArray(BF.store.K.HIGHLIGHTS, []) || [];
-  const bms = BF.store.lsGetArray(BF.store.K.BOOKMARKS, []) || [];
-  const vocs = BF.store.lsGetArray(BF.store.K.VOCAB, []) || [];
-  const notes = BF.store.lsGetArray(BF.store.K.NOTES, []) || [];
-  const mine = {
-    hl: hls.filter(function (x) { return x && x.bookId === bid; }),
-    bm: bms.filter(function (x) { return x && x.bookId === bid; }),
-    voc: vocs.filter(function (x) { return x && x.bookId === bid; }),
-    note: notes.filter(function (x) { return x && x.bookId === bid; }),
-  };
-  const total = mine.hl.length + mine.bm.length + mine.voc.length + mine.note.length;
-  if (!total) { BF.noti.info('本书还没有标注可导出'); return; }
-  const title = book.title || '未知书籍';
-  const safe = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 30);
-  /* 块引用内换行缩进保持引用块结构；长文截断
-     防单条膨胀（原文引用语义完整优先保前段）。
-     Obsidian 默认渲染行内 HTML —— 正文里一句 `<img src=x onerror=…>` 会在收件人的
-     笔记里执行，等于把「读一本TXT」变成「在别人电脑上跑代码」。导出前按实体写出去，
-     预览看到的仍是原字符。 */
-  const mtxt = function (s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  };
-  const quote = function (s, cap) {
-    return mtxt(s).replace(/\r\n|\r|\n/g, '\n  > ').slice(0, cap || 400);
-  };
-  const L = ['# 标注回链 · 《' + mtxt(title) + '》', '',
-    '> 导出 ' + total + ' 条标注 · ' + new Date().toLocaleString('zh-CN') + '（回链粒度：章级 + 原文块引用）',
-    '> 单向导出：本文件由北风导出，仅供在 Obsidian 中查看与引用；在 Obsidian 里的编辑不会回写北风，重新导出会覆盖本地改动。', ''];
-  /* 缺 chapterIdx 条目（无位置便签——
-     W3C 导入 ingest 不落 chapterIdx）标注
-     「（未定位）」并省略章级回链：不能回落成
-     [[书名#第1章]]，否则出处标注与实际不符 */
-  const emit = function (type, ch, text, extra) {
-    if (typeof ch === 'number') {
-      L.push('- 第' + (ch + 1) + '章 · ' + type + ' [[' + title + '#第' + (ch + 1) + '章]]');
-    } else {
-      L.push('- （未定位） · ' + type);
+/* ================= A8b. 模型价格表与成本估算（#151） =================
+   单价口径：人民币 / 1M token，input 与 output 分列。中转与官方目录价会浮动，
+   这里是「估算口径」——显示层写明「约」，不承诺账单级精确。
+   表外模型（用户自填的中转模型名）按中转常见档位估（¥2 入 / ¥8 出），
+   并在返回里标 known:false，显示层可以区分「表内价」与「估档」。 */
+BF.ai.PRICES = {
+  /* 官方内置免费档（讯飞 lite，105.js builtinModel='lite'）必须记为 0。
+     否则 costOf('lite') 落到表外估档 ¥2/¥8，用户用着免费模型却看到
+     「成本约 ¥0.01」，与「内置免费零成本」的承诺直接打架。 */
+  'lite': { in: 0, out: 0 },
+  'glm-4.7-flash': { in: 0, out: 0 },
+  'glm-4.6': { in: 2, out: 8 },
+  'deepseek-v3': { in: 2, out: 8 },
+  'deepseek-r1': { in: 4, out: 16 },
+  'kimi-k2': { in: 4, out: 16 },
+  'qwen3-max': { in: 2.4, out: 9.6 },
+  'doubao-seed': { in: 0.8, out: 2 },
+  'gpt-4o-mini': { in: 1.1, out: 4.3 },
+  'gpt-4o': { in: 18, out: 72 },
+  'claude-haiku': { in: 5.8, out: 29 },
+  'claude-sonnet': { in: 22, out: 110 },
+};
+/* 会话口径累计：不落盘（持久化它自己反而要占配额，且成本是「看一眼」的信号，
+   不是账本——真账单以服务商控制台为准）。 */
+BF.ai._sessionCost = 0;
+BF.ai._lastCost = null;
+BF.ai.costOf = function (model, usage) {
+  if (!usage) return null;
+  const pt = (typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : 0) ||
+             (typeof usage.input_tokens === 'number' ? usage.input_tokens : 0);
+  const ct = (typeof usage.completion_tokens === 'number' ? usage.completion_tokens : 0) ||
+             (typeof usage.output_tokens === 'number' ? usage.output_tokens : 0);
+  if (!pt && !ct) return null;
+  const name = String(model || BF.settings.get('aiModel') || '').toLowerCase();
+  /* 匹配口径（第27轮）：① 精确相等优先——'lite' 是内置免费档的完整模型名，
+     但它也是 doubao-lite-128k 等的子串，若走子串会把付费模型误判成免费；
+     ② 其余按「键长降序」子串匹配——短键（gpt-4o）不再抢先命中长键（gpt-4o-mini），
+     避免表内有更具体档位时用错价。 */
+  let key = null;
+  if (Object.prototype.hasOwnProperty.call(BF.ai.PRICES, name)) key = name;
+  else {
+    const keys = Object.keys(BF.ai.PRICES).sort(function (a, b) { return b.length - a.length; });
+    for (const k of keys) {
+      if (k === 'lite') continue;   /* 内置免费档只认精确名，不做子串（防误伤 doubao-lite 等） */
+      if (name.indexOf(k) >= 0) { key = k; break; }
     }
-    if (text) L.push('  > ' + quote(text));
-    if (extra) L.push('  > ' + quote(extra, 200));
-    L.push('');
-  };
-  mine.hl.forEach(function (h) { emit('划线', h.chapterIdx, h.text, h.note); });
-  mine.bm.forEach(function (m) { emit('书签', m.chapterIdx, m.text, ''); });
-  mine.voc.forEach(function (v) { emit('生词', v.chapterIdx, v.word, v.ctx ? '语境：' + v.ctx : ''); });
-  mine.note.forEach(function (n) { emit('便签', n.chapterIdx, n.title ? n.title + '：' + n.text : n.text, ''); });
-  const _ok = await BF.exportBlob(safe + '_标注回链.md', L.join('\n'), { mime: 'text/markdown;charset=utf-8' });
-  /* 按 exportBlob 返回值门控；成功文案取数据层确认值 */
-  if (_ok) BF.noti.success('已导出 ' + total + ' 条标注回链（Obsidian Markdown）');
+  }
+  const p = key ? BF.ai.PRICES[key] : { in: 2, out: 8 };
+  const cost = pt / 1e6 * p.in + ct / 1e6 * p.out;
+  return { cost: cost, pt: pt, ct: ct, known: !!key };
+};
+/* 网关统一记账：非流式响应带 usage（流式各家普遍不给，按 null 如实跳过）。 */
+BF.ai._trackCost = function (out) {
+  try {
+    const r = BF.ai.costOf(out && out.model, out && out.usage);
+    if (r) { BF.ai._lastCost = r; BF.ai._sessionCost += r.cost; }
+    return r;
+  } catch (e) { return null; }
+};
+BF.ai.costLabel = function () {
+  if (BF.ai._lastCost == null) return '';
+  const f = function (n) { return n < 0.01 ? n.toFixed(4) : n.toFixed(2); };
+  return '成本（约）：本次 ¥' + f(BF.ai._lastCost.cost) + ' / 会话 ¥' + f(BF.ai._sessionCost) +
+    (BF.ai._lastCost.known ? '' : '（表外模型按估档）');
 };
 

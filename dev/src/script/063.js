@@ -18,7 +18,7 @@ BF.reader.openBook = async function (id) {
      openSeq 只由开卷入口自增，所以「被新的开卷取代」这条判据依然成立。 */
   const _myOpen = ++BF.reader.state.openSeq;
   BF.appState.currentBookId = id;
-  /* 续读位置优先读轻量键 bf_reading_state；books_meta 旧字段作兜底（旧数据兼容） */
+  /* 续读位置优先读轻量键 pk_reading_state；books_meta 旧字段作兜底（旧数据兼容） */
   const _rs = BF.store.lsGet(BF.store.K.READING_STATE, {}) || {};
   const _st = _rs[id] || {};
   BF.appState.currentChapterIdx = (typeof _st.currentChapter === 'number') ? _st.currentChapter : (b.currentChapter || 0);

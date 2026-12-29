@@ -184,7 +184,7 @@ function speak(segs, from) {
   function tryVoice() {
     if (!_voice) return;
     try { speechSynthesis.cancel(); } catch (e) {}
-    const u = new SpeechSynthesisUtterance('北风朗读测试。欢迎使用北风阅读器。');
+    const u = new SpeechSynthesisUtterance('纸鸢朗读测试。欢迎使用纸鸢阅读器。');
     u.voice = _voice; u.rate = 1;
     speechSynthesis.speak(u);
   }

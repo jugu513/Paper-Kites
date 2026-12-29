@@ -1,133 +1,93 @@
-/* ================= A5. 研读 8 卡 ================= */
-/* 提示词预设可编辑：默认值 + 自定义覆盖（存 LS）+ 编辑 API。
-   调用点 prompt(BF.ai.prompts.xxx) 维持原样，改的是底层对象而非接口。 */
-BF.ai._promptDefaults = {
-  askBook: '根据《{{book}}》已读内容回答问题。答得简短、有依据；涉及情节时标注【出自第X章】。未读到的部分直接说明"这部分我还没读到"，不剧透未读章节。',
-  summaryChapter: '总结《{{book}}》第{{chapter}}章，{{level}}字：主要情节、关键人物、伏笔。纯文本，不用列表。',
-  summaryBook: '总结《{{book}}》全书，{{level}}字：主线、主题、值得一读的理由。',
-  characters: '列出《{{book}}》中已出现的主要角色档案，输出 JSON 数组：[{"name":"角色名","role":"身份","traits":"性格特点","arc":"成长线"}]。只基于已读内容。',
-  emotionCurve: '根据《{{book}}》已读章节，输出情感曲线 JSON 数组（每章一个点）：[{"chapter":章号,"emotion":"喜/怒/哀/乐/平静/紧张/悬疑/温馨","intensity":1-10,"note":"简短说明"}]。',
-  quiz: '根据《{{book}}》以下内容出 5 道阅读理解题，输出 JSON 数组：[{"q":"题目","opts":["A. …","B. …","C. …","D. …"],"ans":"A","why":"解析"}]：\n\n{{content}}',
-  recommend: '根据我读过的书推荐 3 本风格相近的书，输出 JSON 数组：[{"title":"书名","reason":"推荐理由"}]。读过的书：{{books}}',
-  explain: '用通俗语言解释这段文字的含义、背景与可能的暗示（200 字内）：\n\n{{content}}',
-  aiSplit: '为这本书重新分章。只输出 JSON 数组，不要解释句，也不要重写正文；正文由本地按依据切分。' +
-    '每个元素＝一章：{"title":"章节标题","marker":"该章开头在原文里能逐字找到的前 8 到 30 个字"}。' +
-    '规则：①marker 必须原样摘自原文（标点、空格、换行都不要改），否则定位不到、那一章就会被跳过；' +
-    '②第一章的 marker 就是正文最开头那段；③只在真正的情节/场景转换处切，别在对话中间切；' +
-    '④也可以用偏移形式：{"title":"…","start":数字,"end":数字}，此时区间必须首尾相接并一直覆盖到全文结尾，中间留洞会被整体拒绝；' +
-    '⑤文本若被截断，只切到你看到的部分。' +
-    '书名：{{book}}；当前章数：{{count}}；正文：\n\n{{content}}',
-  aiTag: '根据书名和开头，用逗号分隔列出 3-5 个主题标签，只输出标签本身，例如：权谋,成长,悬疑。书名：{{book}}\n\n{{content}}',
-  aiGather: '下面是 {{count}} 本书的清单（id、书名、作者、已有标签、摘要）。' +
-    '按内容气质把它们聚成 2-6 组，每组 2 本以上；一本书可以同时进多个组。' +
-    '组名要具体、能一眼看出主题（例：氛围相近短篇 / 硬核推理 / 慢热长篇），别用「其他」「杂项」这种兜底名。' +
-    '用户的需求：{{hint}}。' +
-    '只按清单里给的信息聚，不要编造内容；成员一律用清单里的 id 原样返回，id 不存在会被整体丢弃。' +
-    '返回 JSON：{"groups":[{"name":"组名","bookIds":["id1","id2"],"why":"一句话理由"}]}\n\n清单：{{books}}',
-};
-BF.ai._promptCustom = (function () { try { return BF.store.lsGet(BF.store.K.AI_PROMPTS, {}) || {}; } catch (e) { return {}; } })();
-BF.ai.prompts = Object.assign({}, BF.ai._promptDefaults, BF.ai._promptCustom);
-/* 契约升级后的存量旧文案不能继续生效：分章提示词从「模型搬运正文」改成
-   「只给切分依据」，而历史 AI_PROMPTS 里存的还是旧那份要求输出整段正文的文案，
-   定制优先 ⇒ 只换默认值不生效。按旧契约的签名串识别并丢弃这一条，
-   真正的用户自写文案（不含该签名）原样保留。 */
-if (BF.ai.prompts.aiSplit && BF.ai.prompts.aiSplit.indexOf('"content":"该章正文"') >= 0) {
-  BF.ai.prompts.aiSplit = BF.ai._promptDefaults.aiSplit;
-  delete BF.ai._promptCustom.aiSplit;
-  try { BF.log.info('AI 分章提示词已换用新版契约（旧版要求模型返回整段正文，会把正文改丢）'); } catch (e) {}
-}
-BF.ai._saveCustomPrompts = function () {
-  var c = {};
-  for (var k in BF.ai.prompts) { if (BF.ai.prompts[k] !== BF.ai._promptDefaults[k]) c[k] = BF.ai.prompts[k]; }
-  try { BF.store.lsSet(BF.store.K.AI_PROMPTS, c); } catch (e) { BF.err.report('ai.savePrompts', e); }
-};
-BF.ai.setPrompt = function (name, val) { BF.ai.prompts[name] = val; BF.ai._saveCustomPrompts(); };
-BF.ai.resetPrompt = function (name) {
-  /* 重置前快照被清掉的自定义值——单项只快照那一个键，
-     全部重置快照所有与默认不同的键。什么都没改过就是空操作，
-     不登记撤销（没有可撤的东西，也不弹一条假吐司）。 */
-  const before = {};
-  if (name) { if (BF.ai.prompts[name] !== BF.ai._promptDefaults[name]) before[name] = BF.ai.prompts[name]; }
-  else { for (const k in BF.ai.prompts) { if (BF.ai.prompts[k] !== BF.ai._promptDefaults[k]) before[k] = BF.ai.prompts[k]; } }
-  if (!Object.keys(before).length) return;
-  BF.act.run(name ? '恢复默认提示词' : '恢复全部默认提示词', function () {
-    if (name) { BF.ai.prompts[name] = BF.ai._promptDefaults[name]; }
-    else { BF.ai.prompts = Object.assign({}, BF.ai._promptDefaults); }
-    BF.ai._saveCustomPrompts();
-  }, {
-    undo: function () {
-      for (const k in before) BF.ai.prompts[k] = before[k];
-      BF.ai._saveCustomPrompts();
-      try { if (BF.sheet && BF.sheet.rerender) BF.sheet.rerender('ai-prompts-panel'); } catch (e) {}
-    },
-  });
-};
-BF.ai.promptKeys = function () { return Object.keys(BF.ai._promptDefaults); };
-BF.ai.PROMPT_LABELS = { askBook: '问书', summaryChapter: '章节摘要', summaryBook: '全书摘要', characters: '角色档案', emotionCurve: '情感曲线', quiz: '随堂小测', recommend: '跨书推荐', explain: '段落解析', aiSplit: 'AI 分章', aiTag: 'AI 主题标签', aiGather: 'AI 聚会' };
-/* 卡 id → 提示词键的唯一映射，runCard 的无密钥降级同样只读这张表
-   （降级标签必须按提示词键查 PROMPT_LABELS，拿 cardId 去查永远查不中、恒落回英文卡名）。
-   Agent 模式有意不在表内：它的提示词就是 [[tool:]] 工具协议本体，
-   与解析器配对，不属于预设可编辑集。 */
-BF.ai.CARD_PROMPT_KEYS = { ask: 'askBook', 'summary-chapter': 'summaryChapter', 'summary-book': 'summaryBook', characters: 'characters', emotion: 'emotionCurve', quiz: 'quiz', recommend: 'recommend', explain: 'explain', gather: 'aiGather' };
-BF.ai.promptEditor = (function () {
-  var LABELS = BF.ai.PROMPT_LABELS;
-  function open(focusKey) {
-    var _fk = focusKey || null;
-    var el = document.getElementById('ai-prompts-panel');
-    if (!el) {
-      /* 骨架统一由 BF._panel 工厂生成（customHTML
-         形态——含页脚按钮；头部与页脚两处关闭按钮
-         均带 data-panel-close 走文档级委托，页脚
-         「关闭」不是死控件）。 */
-      BF._panel('ai-prompts-panel', '提示词预设', {
-        cls: 'dlg-shell', cssText: '--dlg-top:6vh;--dlg-maxh:88vh;--dlg-of:auto',   /* 提示词预设：整壳自滚，不用内层 body 滚 */
-        html: '<header class="pk-panel__head"><span class="pk-panel__title">提示词预设</span><div class="pk-panel__actions"><button class="pk-panel__close" data-prompt-close data-panel-close aria-label="关闭">' + BF.dom.ICON_CLOSE + '</button></div></header>' +
-          '<div class="pk-panel__body" id="ai-prompts-body" style="padding:var(--sp-4)"></div>' +
-          '<footer class="pk-panel__foot"><button class="btn btn-sm primary" data-prompt-save>保存</button><button class="btn btn-sm" data-prompt-reset-all>恢复全部默认</button><span class="topbar-spacer"></span><button class="btn btn-sm" data-prompt-close data-panel-close>关闭</button></footer>',
-      });
-      el = document.getElementById('ai-prompts-panel');
-      el.querySelector('[data-prompt-save]').addEventListener('click', function () {
-        el.querySelectorAll('[data-prompt-key]').forEach(function (ta) {
-          var k = ta.getAttribute('data-prompt-key');
-          BF.ai.setPrompt(k, ta.value);
-        });
-        BF.noti.success('提示词已保存');
-        BF.sheet.close('ai-prompts-panel');
-      });
-      el.querySelector('[data-prompt-reset-all]').addEventListener('click', function () {
-        BF.ask.confirm({ title: '恢复默认', body: '将清除所有自定义提示词，恢复内置默认值？', confirmText: '恢复', danger: 2, op: 'ai.resetPrompts' })
-          /* 成功反馈由撤销通道自带（「恢复全部默认提示词
-             （Ctrl+Z 可撤销）」吐司带撤销按钮）——这里再弹一张
-             就是同一动作两张卡。 */
-          .then(function (ok) { if (ok) { BF.ai.resetPrompt(); render(); } });
-      });
-    }
-    BF.sheet.open('ai-prompts-panel', { render: render });
-    render();
-    /* 从卡片上的「提示词：X」进来时滚到那一条并描一圈（AI 卡片与提示词的对应关系要看得见） */
-    if (_fk) {
-      const ta = document.querySelector('[data-prompt-key="' + _fk + '"]');
-      if (ta) {
-        ta.scrollIntoView({ block: 'center' });
-        ta.classList.add('is-prompt-focus');
-        BF.timers.timeout(function () { ta.classList.remove('is-prompt-focus'); }, 2200);
-        try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+/* ================= AI 智能路由层 =================
+   用途：模型/provider/编码 等「自动选择」点的历史成功率路由。
+   - override(key, choice)：用户手选 = 锁定（写 smartOverrides）
+   - unlock(key)：恢复智能（删覆盖）
+   - record(key, chosen, result)：记历史（成功/失败/耗时，最多 20 条）
+   - route(key, candidates)：按 用户锁定 → 历史成功率加成 → 评分 选最优
+   存储：pk_smart_history / pk_smart_overrides（独立键，不占 settings）
+   纸鸢从移植，裁剪掉 captureLog 依赖（纸鸢用 BF.log），
+   并补「无候选回退」「历史为空走初始评分」的兜底语义。 */
+BF.ai.smart = (function () {
+  const HIST_KEY = 'smartHistory';
+  const OV_KEY = 'smartOverrides';
+  function _hist() { try { return BF.store.lsGet(HIST_KEY, {}) || {}; } catch (e) { return {}; } }
+  function _saveHist(h) { try { BF.store.lsSet(HIST_KEY, h); } catch (e) { BF.err.report('smart.histWrite', e); } }
+  function _ov() { try { return BF.store.lsGet(OV_KEY, {}) || {}; } catch (e) { return {}; } }
+  function _saveOv(o) { try { BF.store.lsSet(OV_KEY, o); } catch (e) { BF.err.report('smart.overrideWrite', e); } }
+  function isLocked(key) { const o = _ov(); return Object.prototype.hasOwnProperty.call(o, key); }
+  function override(key, choice) {
+    try {
+      const o = _ov(); o[key] = choice; _saveOv(o);
+      try { BF.log && BF.log.info('自动选择：用户锁定 ' + key + '=' + choice); } catch (e) {}
+    } catch (e) {}
+  }
+  function unlock(key) {
+    try {
+      const o = _ov();
+      if (Object.prototype.hasOwnProperty.call(o, key)) { delete o[key]; _saveOv(o); }
+      try { BF.log && BF.log.info('自动选择：恢复自动 ' + key); } catch (e) {}
+    } catch (e) {}
+  }
+  function unlockAll() { try { _saveOv({}); } catch (e) {} }
+  function record(key, chosen, result) {
+    try {
+      const h = _hist();
+      const arr = h[key] = h[key] || [];
+      arr.push({ chosen: String(chosen), ok: !!(result && result.ok), ms: (result && result.ms) || 0, t: Date.now() });
+      if (arr.length > 20) arr.splice(0, arr.length - 20);
+      _saveHist(h);
+    } catch (e) {}
+  }
+  /* candidates: [{id, score}] 或 [{id}]；scorer 可选：现场算分（c, candidates, histScore） */
+  function route(key, candidates, scorer) {
+    try {
+      const o = _ov();
+      if (Object.prototype.hasOwnProperty.call(o, key)) return { choice: o[key], source: 'override', score: 1 };
+      const h = _hist();
+      const hist = h[key] || [];
+      const histScore = {};
+      hist.forEach(function (r) { if (r.ok) histScore[r.chosen] = (histScore[r.chosen] || 0) + 1; });
+      let best = null, bestScore = -Infinity;
+      for (const c of (candidates || [])) {
+        if (!c || c.id == null) continue;
+        let s = typeof scorer === 'function' ? scorer(c, candidates, histScore) : (c.score || 0);
+        if (histScore[c.id] != null) s += Math.min(0.3, histScore[c.id] * 0.1);
+        if (s > bestScore) { bestScore = s; best = c.id; }
       }
-    }
+      if (best == null) return { choice: null, source: 'fallback', score: -Infinity };
+      return { choice: best, source: 'smart', score: bestScore };
+    } catch (e) { return { choice: null, source: 'fallback', score: -Infinity }; }
   }
-  function render() {
-    var body = document.getElementById('ai-prompts-body');
-    if (!body) return;
-    body.innerHTML = BF.ai.promptKeys().map(function (k) {
-      return '<div class="u-mb-12" ><label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:4px">' + (LABELS[k] || k) + ' <code class="u-op-60" >' + k + '</code></label>' +
-        '<textarea data-prompt-key="' + k + '" class="input" style="width:100%;min-height:64px;font-size:12px;line-height:1.5">' + BF.dom.esc(BF.ai.prompts[k] || '') + '</textarea>' +
-        (BF.ai.prompts[k] !== BF.ai._promptDefaults[k] ? '<button class="btn btn-xs" data-prompt-reset="' + k + '" style="margin-top:4px">恢复此项默认</button>' : '') + '</div>';
-    }).join('') +
-      '<p style="font-size:12px;color:var(--text-weak);line-height:1.6">提示词支持占位符：<code>{{book}}</code> 书名、<code>{{chapter}}</code> 章号、<code>{{level}}</code> 字数、<code>{{content}}</code> 选中/章节文本、<code>{{books}}</code> 已读书单。</p>';
-    body.querySelectorAll('[data-prompt-reset]').forEach(function (btn) {
-      btn.addEventListener('click', function () { BF.ai.resetPrompt(btn.getAttribute('data-prompt-reset')); render(); });
-    });
-  }
-  return { open: open, render: render };
+  return { isLocked: isLocked, override: override, unlock: unlock, unlockAll: unlockAll, record: record, route: route, _histKey: HIST_KEY, _ovKey: OV_KEY };
 })();
+
+BF.ai.renderCards = function (container) {
+  const cards = [
+    { id: 'ask', label: '问书', desc: '就当前书提问' },
+    { id: 'summary-chapter', label: '章节摘要', desc: '本章要点' },
+    { id: 'summary-book', label: '全书摘要', desc: '整体概览' },
+    { id: 'characters', label: '角色档案', desc: '人物梳理' },
+    { id: 'emotion', label: '情感曲线', desc: '情绪走势' },
+    { id: 'quiz', label: '随堂小测', desc: '阅读理解' },
+    { id: 'recommend', label: '跨书推荐', desc: '相似好书' },
+    { id: 'explain', label: '段落解析', desc: '选中文字解读' },
+    { id: 'gather', label: 'AI 聚会', desc: '按氛围分组（只出建议）' },
+    { id: 'agent', label: 'Agent 模式', desc: '可调用本地工具' },
+  ];
+  if (!container) return cards;
+  /* Agent 不是"任务"而是另一种模式：不进卡片网格，走自己的入口按钮 */
+  const shown = cards.filter(function (c) { return c && c.id !== 'agent'; });
+  container.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">' +
+    shown.map(function (c) {
+      /* 卡片直说它用哪条提示词、有没有被改过（原来这层对应关系全靠用户猜）：
+         点这行直接跳到提示词面板并定位那一条 */
+      const pk = BF.ai.CARD_PROMPT_KEYS[c.id];
+      const custom = pk && BF.ai.prompts[pk] !== BF.ai._promptDefaults[pk];
+      return '<div class="ai-card" data-ai-card="' + c.id + '" style="padding:12px;border:1px solid var(--border);border-radius:var(--r-card);cursor:pointer;transition:all .15s">' +
+        '<div style="font-weight:600;font-size:13px">' + c.label + '</div>' +
+        '<div style="font-size:11px;color:var(--text-weak);margin-top:3px">' + c.desc + '</div>' +
+        (pk ? '<button class="btn btn-xs ai-card__prompt" data-prompt-jump="' + BF.dom.escAttr(pk) + '">改提示词' + (custom ? '（已自定义）' : '') + '</button>' : '') + '</div>';
+    }).join('') + '</div>';
+  return cards;
+};
 

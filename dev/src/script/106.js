@@ -6,7 +6,7 @@
      tools → 函数调用；plain → 只要 JSON 模式；探测不过一律按纯文本兜底，
      且**兜底必须说出来**——"模型未按结构返回"是一句能被听懂的话，
      静默把残缺结果当成功不是。 */
-BF.ai.STRUCT_TOOL = 'bf_result';
+BF.ai.STRUCT_TOOL = 'pk_result';
 BF.ai.structured = async function (messages, schema, opts) {
   opts = opts || {};
   const mode = BF.net.toolsMode();

@@ -1,6 +1,6 @@
 /* ============ BF.cfi 轻量定位层（偏移唯一实现） ============
-   epubcfi 的完整 EPUB 路径语法（spine/iframe/ref）对北风 TXT 章节无用——
-   北风正文是 paras 数组（无 EPUB 结构），用「段索引+段内偏移」即等价 CFI 主锚，
+   epubcfi 的完整 EPUB 路径语法（spine/iframe/ref）对纸鸢 TXT 章节无用——
+   纸鸢正文是 paras 数组（无 EPUB 结构），用「段索引+段内偏移」即等价 CFI 主锚，
    不引入 EPUB 那套上千行的专用代码（借格式不借宿主）。
    三层锚定：loc.si/so 精确 → text+指纹回退 → 失败返回 null 由调用方标 pending。
    统一规则：段偏移 = 各段长度之和再加一个换行基准（段间一个换行）——全库唯一实现处，

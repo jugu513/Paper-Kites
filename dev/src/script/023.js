@@ -1,6 +1,6 @@
 /* ================= 11b. BF.prefs 随书偏好 =================
    来源：Yomikiru preset（global + perBook 双层）。
-   北风落地：字号随书记忆。global 仍由 settings 管；perBook 覆盖层存
+   纸鸢落地：字号随书记忆。global 仍由 settings 管；perBook 覆盖层存
    perbook_prefs = { [bookId]: { fontSize } }。reader 应用字号时优先 perBook，
    用户调字号（命令/设置面板）时同步写当前书的 perBook 覆盖。
    其余偏好仍全局（不做过度分层）。 */

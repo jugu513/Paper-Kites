@@ -14,7 +14,7 @@ BF.app.gotoChapter = function (idx) {
 BF.app.applyReaderStyles = function () { BF.reader.applyStyles(); };
 
 /* ============================================================
-   北风 · library 域：导入 / 编码探测 / 分章 / LZ / 下载
+   纸鸢 · library 域：导入 / 编码探测 / 分章 / LZ / 下载
    ============================================================ */
 BF.library = BF.library || {};
 

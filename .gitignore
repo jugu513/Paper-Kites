@@ -1,0 +1,47 @@
+# 运行时与本地凭据（永不入库）
+keys.local.txt
+*.local.txt
+.bfctl-token
+data-dir.txt
+打开北风.url
+
+# 构建与检查的中间产物
+# 注意：这里不要写死版本号。版本串会随发布线变（alpha → rc → …），
+# 写死后新版中间产物就会漏进仓库。dev 根的 北风V*.txt 与 北风V*.html
+# 是闸门基准（唯一编辑母本 + 双生），必须入库，故只排除仓库根那一份。
+/北风V*.txt
+北风V*.build.html
+tmp/
+dist/
+*.log
+
+# 副本层已收敛（2026-12-15）：work/ 与 pre/target/ 两层副本移除，
+# 母本唯一。这两个目录若复活即为误操作，排除掉防止悄悄进库。
+# repo-boundary.mjs 的 A 组判定会同步检查它们没有被跟踪。
+dev/work/
+dev/pre/target/
+
+# 运行时数据与自带运行时（随包分发，不入源码仓库）
+data/
+运行时/
+__pycache__/
+*.pyc
+
+# 编辑器与系统
+.DS_Store
+.vscode/
+.idea/
+Thumbs.db
+
+# 会话内部产物（不进公开仓库）
+.uploads/
+.trae/
+.private/
+
+# 同级兄弟项目的本地工作区（独立仓库）
+/weread-personal/
+
+# 桌面版构建中间产物与依赖（不入库；源码与打包脚本入库）
+desktop/node_modules/
+desktop/release/
+desktop/app/

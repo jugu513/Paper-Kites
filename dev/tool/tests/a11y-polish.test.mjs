@@ -12,7 +12,7 @@ const CSS = fs.readFileSync(HTML, 'utf8');
 const t = makeTally();
 const between = (a, b) => { const i = SRC.indexOf(a); return SRC.slice(i, SRC.indexOf(b, i + a.length)); };
 
-/* ── 静态：通知未读小点（152.js） ── */
+/* ── 静态：通知未读小点（150.js） ── */
 const top = between('BF.topStatus = (function () {', '\n/* ===');
 t.check('铃铛: 未读小点元素', /noti-bell__dot/.test(top) && /有未读通知/.test(top));
 t.check('铃铛: paintBadge 读 unreadCount', /BF\.noti\.unreadCount\(\)/.test(top));

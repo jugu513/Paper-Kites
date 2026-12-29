@@ -37,9 +37,9 @@ ok('30 秒 → 1 分钟（四舍五入到分钟）', S.totalLabel() === '1 分�
 
 const s029 = fs.readFileSync(path.join(SRC, '029.js'), 'utf8');
 const s034 = fs.readFileSync(path.join(SRC, '034.js'), 'utf8');
-const s116 = fs.readFileSync(path.join(SRC, '116.js'), 'utf8');
+const s116 = fs.readFileSync(path.join(SRC, '115.js'), 'utf8');
 ok('029.js 我的页走 totalLabel', s029.includes('BF.stats.totalLabel') && s029.includes("累计 ' + totalTxt"));
 ok('034.js 两处累计卡片都走 totalLabel', (s034.match(/totalLabel\) \? BF\.stats\.totalLabel\(\)/g) || []).length === 2 && !s034.includes("totalH + ' 时'</b>"));
-ok('116.js getStats 走 totalLabel', /getStats:[^\n]*totalLabel/.test(s116) && s116.includes("累计 ' + (BF.stats.totalLabel"));
+ok('115.js getStats 走 totalLabel', /getStats:[^\n]*totalLabel/.test(s116) && s116.includes("累计 ' + (BF.stats.totalLabel"));
 console.log('累计时长分钟口径：' + t.pass + ' pass / ' + t.fail + ' fail');
 process.exit(t.fail ? 1 : 0);

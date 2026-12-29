@@ -18,7 +18,7 @@ const ok = (name, cond, extra) => {
 
 const src = readMaster(TXT);
 const START = 'BF.tts.CAPS = {';
-const END = '/* ============================================================\n   北风 · tts 域（二）';
+const END = '/* ============================================================\n   纸鸢 · tts 域（二）';
 const s = src.indexOf(START);
 const e = src.indexOf(END, s);
 if (s < 0 || e < 0) { console.error('找不到能力表区段（母本结构变了？）'); process.exit(2); }

@@ -46,7 +46,7 @@ ok('无缓存无标题：按未偏移处理（不凭空扣 1）', L.chapNo(0, { 
 ok('伪章自身 idx=0：chapNo 钳到 1（不会出现第 0 章）', L.chapNo(0, b1, T1) === 1);
 
 /* —— ② 静态：四个展示文件都走同一口径 —— */
-for (const f of ['064.js', '066.js', '075.js', '175.js']) {
+for (const f of ['064.js', '066.js', '075.js', '173.js']) {
   const s = fs.readFileSync(path.join(SRC, f), 'utf8');
   ok(f + ' 引用 BF.library.chapNo', s.includes('BF.library.chapNo('));
 }

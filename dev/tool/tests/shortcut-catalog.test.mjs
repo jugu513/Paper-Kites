@@ -7,16 +7,16 @@ const t = makeTally();
 const S = path.join(ROOT, '..', 'dev', 'src', 'script');
 const read = function (f) { return fs.readFileSync(path.join(S, f), 'utf8'); };
 
-const hk = read('171.js');
+const hk = read('169.js');
 t.check('行为键表含 Ctrl+滚轮', /\['阅读', 'Ctrl\/⌘ \+ 滚轮', '放大 \/ 缩小字号'\]/.test(hk));
 t.check('原有 5 条仍在(空格)', /'空格 \/ Shift\+空格', '向下 \/ 向上翻一页'/.test(hk));
 t.check('原有 Ctrl+G 仍在', /'Ctrl\/⌘ \+ G', '跳转到指定章节'/.test(hk));
 t.check('behaviorKeys 仍返回副本', /behaviorKeys: function \(\) \{ return BEHAVIOR_KEYS\.slice\(\); \}/.test(hk));
 
 /* 两处消费者都从 behaviorKeys 读，不另维护静态表 */
-const v4 = read('175.js');
+const v4 = read('173.js');
 t.check('速查面板读 behaviorKeys', /BF\.hotkeys\.behaviorKeys\(\)/.test(v4));
-const help = read('173.js');
+const help = read('171.js');
 t.check('帮助手册读 behaviorKeys', /BF\.hotkeys\.behaviorKeys\(\)/.test(help));
 
 /* Ctrl+滚轮的实现仍在（速查条目不能是空承诺） */

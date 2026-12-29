@@ -82,7 +82,7 @@ BF.aiUI = (function () {
         /* 成本估算（#151）：有回答过才出现（默认不占位），估算口径见 BF.ai.costLabel */
         (BF.ai.costLabel() ? '<span>·</span><span title="按内置价格表估算，非账单值；累计仅本次会话口径">' + BF.dom.esc(BF.ai.costLabel()) + '</span>' : '') +
       '</div>' +
-      (_assistant ? '<div class="pane-hint">AI 助手可调用本地工具：按书检索、跳章、记笔记、改设置等；写入类操作会先确认。</div>' : '') +
+      (_assistant ? '<div class="pane-hint">AI 助手可调用本地工具：按书检索、跳章、记笔记、改设置等；写入类操作会先确认。高级用户想要可编程终端，可用原北风：https://github.com/jugu513/beifeng-reader</div>' : '') +
       /* Agent 运行状态条：跑的时候有呼吸点与扫光，跑完留一句"已完成 · 用时"再自己收起 */
       '<div id="ai-agent-strip" hidden></div>' +
       /* 历史对话：默认收起，点头部「历史」展开（一列会话，按最后活动排序） */
@@ -186,7 +186,6 @@ BF.aiUI = (function () {
           '<button class="btn btn-xs" data-ai-copy title="复制这段回答（Markdown 原文）">复制</button>' +
           '<button class="btn btn-xs" data-ai-regen title="按同样的输入重跑一次">重新生成</button>' +
           '<button class="btn btn-xs" data-ai-quote title="把这段回答引用到输入框，接着追问">引用到输入框</button>' +
-          '<button class="btn btn-xs" data-ai-copy-dsl title="把这段回答作为脚本填入 DSL 终端，可编辑后运行/保存">复制到 DSL</button>' +
           (BF.next && BF.next.afterAI ? '<button class="btn btn-xs" data-ai-save-note title="把这段回答存为便签">存为便签</button>' : '') +
         '</div>';
       const _plain = String(text || '');
@@ -214,22 +213,6 @@ BF.aiUI = (function () {
            不另起 toast 打断阅读。 */
         const a = BF.next.afterAI(String(text || ''));
         if (a && a.action) a.action.run();
-      });
-      const cpy = _aiBox.querySelector('[data-ai-copy-dsl]');
-      if (cpy) cpy.addEventListener('click', function () {
-        try {
-          BF.dslUI.toggle();
-          /* 填入的是脚本草稿 —— 无论当前是什么模式，都切到编辑器模式再落笔 */
-          BF.dslUI.setMode('editor', true);
-          const codeEl = document.getElementById('dsl-code');
-          if (codeEl) {
-            /* AI 回答正文 → 脚本草稿：去 HTML 标签，保留代码块 */
-            const plain = String(text || '').replace(/<[^>]*>/g, '');
-            codeEl.value = '// 来自 AI 回答，运行前请检查\n' + plain;
-            codeEl.focus();
-            BF.noti.success('已填入 DSL 终端，检查后运行');
-          }
-        } catch (e) { BF.err.report('ai.copyDsl', e); BF.noti.warn('无法打开 DSL 终端'); }
       });
     }
     /* 历史对话：一列会话（按最后活动倒序），切换只换 activeId，不动其他会话。 */

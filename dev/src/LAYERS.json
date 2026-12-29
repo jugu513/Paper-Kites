@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-28 paper-kites 0.1.0（删 109 工程模式、135 前半扩展中心）",
+ "generated": "2026-12-29",
  "note": "方案B 2b 逻辑分层清单：段按物理顺序（不改字节），四层 core/domain/ui/boot。layer-gate.mjs 审计完整性/一致性。",
  "layers": {
   "core": "基础设施与中枢：总线/存储/设置/状态/容器/导航等",
@@ -10,8 +10,8 @@
  "dist": {
   "core": 32,
   "domain": 71,
-  "boot": 24,
-  "ui": 65
+  "boot": 23,
+  "ui": 64
  },
  "segments": [
   {
@@ -792,370 +792,364 @@
    "n": "129",
    "layer": "ui",
    "basis": "kw",
-   "title": "DSL 终端（终端式工作台）"
+   "title": "工具面板委托"
   },
   {
    "n": "130",
    "layer": "ui",
    "basis": "kw",
-   "title": "工具面板委托"
-  },
-  {
-   "n": "131",
-   "layer": "ui",
-   "basis": "kw",
    "title": "命令注册"
   },
   {
-   "n": "132",
+   "n": "131",
    "layer": "ui",
    "basis": "inherit",
    "title": "分区注册表"
   },
   {
-   "n": "133",
+   "n": "132",
    "layer": "boot",
    "basis": "kw",
    "title": "场景预设"
   },
   {
-   "n": "134",
+   "n": "133",
    "layer": "ui",
    "basis": "kw",
    "title": "扩展中心（pluginCenter）：设置页「插件」节"
   },
   {
-   "n": "135",
+   "n": "134",
    "layer": "ui",
    "basis": "kw",
    "title": "分区实现"
   },
   {
-   "n": "136",
+   "n": "135",
    "layer": "ui",
    "basis": "kw",
    "title": "语音分区的折叠 / 引擎联动（从分支合并，不改动其它分区）"
   },
   {
-   "n": "137",
+   "n": "136",
    "layer": "ui",
    "basis": "inherit",
    "title": "AI 预设操作"
   },
   {
-   "n": "138",
+   "n": "137",
    "layer": "ui",
    "basis": "inherit",
    "title": "快捷键自定义（重绑热键，存 hk_custom）"
   },
   {
-   "n": "139",
+   "n": "138",
    "layer": "domain",
    "basis": "kw",
    "title": "版本快照（日志只描述能力现状，不记过程）"
   },
   {
-   "n": "140",
+   "n": "139",
    "layer": "ui",
    "basis": "kw",
    "title": "设置面板委托"
   },
   {
-   "n": "141",
+   "n": "140",
    "layer": "domain",
    "basis": "kw",
    "title": "D1. 备份系统"
   },
   {
-   "n": "142",
+   "n": "141",
    "layer": "domain",
    "basis": "def:smart",
    "title": "BF.smart 章节 / AI 路由层"
   },
   {
-   "n": "143",
+   "n": "142",
    "layer": "domain",
    "basis": "kw",
    "title": "Worker 线程池（大文件分章离线计算）"
   },
   {
-   "n": "144",
+   "n": "143",
    "layer": "domain",
    "basis": "kw",
    "title": "D2. 数据自愈"
   },
   {
-   "n": "145",
+   "n": "144",
    "layer": "ui",
    "basis": "kw",
    "title": "运维台"
   },
   {
-   "n": "146",
+   "n": "145",
    "layer": "ui",
    "basis": "kw",
    "title": "章节截图（canvas 生成卡片图）"
   },
   {
-   "n": "147",
+   "n": "146",
    "layer": "domain",
    "basis": "kw",
    "title": "笔记导出 CSV / MD"
   },
   {
-   "n": "148",
+   "n": "147",
    "layer": "domain",
    "basis": "kw",
    "title": "ZIP 打包器（无依赖，store 不压缩）"
   },
   {
-   "n": "149",
+   "n": "148",
    "layer": "domain",
    "basis": "kw",
    "title": "导出全部书籍（TXT 逐个 / ZIP 打包）"
   },
   {
-   "n": "150",
+   "n": "149",
    "layer": "ui",
    "basis": "kw",
    "title": "自包含包导出"
   },
   {
-   "n": "151",
+   "n": "150",
    "layer": "ui",
    "basis": "kw",
    "title": "24b. 顶栏常驻状态"
   },
   {
-   "n": "152",
+   "n": "151",
    "layer": "ui",
    "basis": "kw",
    "title": "自动滚动"
   },
   {
-   "n": "153",
+   "n": "152",
    "layer": "ui",
    "basis": "kw",
    "title": "阅读器缩放（字号步进唯一实现）"
   },
   {
-   "n": "154",
+   "n": "153",
    "layer": "ui",
    "basis": "kw",
    "title": "书籍信息弹窗（可编辑元数据）"
   },
   {
-   "n": "155",
+   "n": "154",
    "layer": "ui",
    "basis": "kw",
    "title": "WK. 工坊（workshop）：文本制作书籍"
   },
   {
-   "n": "156",
+   "n": "155",
    "layer": "ui",
    "basis": "kw",
    "title": "独立便签编辑器"
   },
   {
-   "n": "157",
+   "n": "156",
    "layer": "domain",
    "basis": "def:base",
    "title": "BB. 基地（base）：数据资产管理"
   },
   {
-   "n": "158",
+   "n": "157",
    "layer": "domain",
    "basis": "kw",
    "title": "跨标签页同步"
   },
   {
-   "n": "159",
+   "n": "158",
    "layer": "domain",
    "basis": "kw",
    "title": "OPFS 快照（不可用时降级）"
   },
   {
-   "n": "160",
+   "n": "159",
    "layer": "domain",
    "basis": "kw",
    "title": "工作区同步"
   },
   {
-   "n": "161",
+   "n": "160",
    "layer": "boot",
    "basis": "kw",
    "title": "委托绑定（新增功能入口）"
   },
   {
-   "n": "162",
+   "n": "161",
    "layer": "ui",
    "basis": "kw",
    "title": "通用更多菜单（带箭头，首页/书架/阅读器共用）"
   },
   {
-   "n": "163",
+   "n": "162",
    "layer": "boot",
    "basis": "kw",
    "title": "快捷键补充（延至启动时绑定）"
   },
   {
-   "n": "164",
+   "n": "163",
    "layer": "ui",
    "basis": "def:noti",
    "title": "18. BF.noti 通知系统"
   },
   {
-   "n": "165",
+   "n": "164",
    "layer": "ui",
    "basis": "def:feedback",
    "title": "18b. BF.feedback 统一反馈"
   },
   {
-   "n": "166",
+   "n": "165",
    "layer": "ui",
    "basis": "def:act",
    "title": "18.5 BF.act 用户动作统一包装"
   },
   {
-   "n": "167",
+   "n": "166",
    "layer": "ui",
    "basis": "kw",
    "title": "19. BF.ui 基础"
   },
   {
-   "n": "168",
+   "n": "167",
    "layer": "ui",
    "basis": "def:modal,ask",
    "title": "20. BF.modal Promise 模态框"
   },
   {
-   "n": "169",
+   "n": "168",
    "layer": "boot",
    "basis": "kw",
    "title": "PIN 门禁（启动锁 / 敏感操作锁）"
   },
   {
-   "n": "170",
+   "n": "169",
    "layer": "ui",
    "basis": "def:hotkeys",
    "title": "21. BF.hotkeys 快捷键"
   },
   {
-   "n": "171",
+   "n": "170",
    "layer": "boot",
    "basis": "kw",
    "title": "22. 全局委托绑定"
   },
   {
-   "n": "172",
+   "n": "171",
    "layer": "ui",
    "basis": "kw",
    "title": "内置手册 / 帮助中心"
   },
   {
-   "n": "173",
+   "n": "172",
    "layer": "boot",
    "basis": "kw",
    "title": "24. 模块注册"
   },
   {
-   "n": "174",
+   "n": "173",
    "layer": "boot",
    "basis": "kw",
    "title": "25b. 增强层（V4，原生模块）"
   },
   {
-   "n": "175",
+   "n": "174",
    "layer": "boot",
    "basis": "kw",
    "title": "25. 启动"
   },
   {
-   "n": "176",
+   "n": "175",
    "layer": "ui",
    "basis": "def:taste",
    "title": "18.55 BF.taste · 界面口味开关"
   },
   {
-   "n": "177",
+   "n": "176",
    "layer": "boot",
    "basis": "kw",
    "title": "18.6 BF.agent · 代理内核"
   },
   {
-   "n": "178",
+   "n": "177",
    "layer": "ui",
    "basis": "def:agent",
    "title": "BF.agent START"
   },
   {
-   "n": "179",
+   "n": "178",
    "layer": "boot",
    "basis": "kw",
    "title": "BF.agent END"
   },
   {
-   "n": "180",
+   "n": "179",
    "layer": "domain",
    "basis": "def:epub",
    "title": "L13. EPUB 导入（零依赖 zip 解包 + 纯文本抽取）"
   },
   {
-   "n": "181",
+   "n": "180",
    "layer": "domain",
    "basis": "def:mobi",
    "title": "L14. MOBI/AZW3 导入（PalmDB + PalmDOC LZ77 + EXTH）"
   },
   {
-   "n": "182",
+   "n": "181",
    "layer": "domain",
    "basis": "def:pdf",
    "title": "L15. PDF 文本抽取（零依赖最小实现，不面向扫描件）"
   },
   {
-   "n": "183",
+   "n": "182",
    "layer": "domain",
    "basis": "def:fmt",
    "title": "L16. 导入格式注册表（文件与在线两条通道共用的唯一分流点）"
   },
   {
-   "n": "184",
+   "n": "183",
    "layer": "domain",
    "basis": "def:docx",
    "title": "L17. DOCX 导入（zip + document.xml，按标题样式分章）"
   },
   {
-   "n": "185",
+   "n": "184",
    "layer": "domain",
    "basis": "def:html",
    "title": "L18. HTML 导入（剥壳取正文，h1-h3 分章）"
   },
   {
-   "n": "186",
+   "n": "185",
    "layer": "domain",
    "basis": "def:fb2",
    "title": "L19. FB2 导入（XML section 分章，含 .fb2.zip）"
   },
   {
-   "n": "187",
+   "n": "186",
    "layer": "domain",
    "basis": "def:markdown",
    "title": "L20. Markdown 导入（ATX 标题分章 + 记号清洗）"
   },
   {
-   "n": "188",
+   "n": "187",
    "layer": "domain",
    "basis": "def:cbz",
    "title": "L21. CBZ 图片书（zip 图片包，每图一页）"
   },
   {
-   "n": "189",
+   "n": "188",
    "layer": "ui",
    "basis": "kw",
    "title": "阅读器遥控器（快捷设置浮层，掌管阅读排版+朗读，与设置同源）"
   },
   {
-   "n": "190",
+   "n": "189",
    "layer": "domain",
    "basis": "kw",
    "title": "L22. 导出扩展：EPUB 生成（自己生成 + 回读校验）与 Anki 卡片（字段转义复用 tsvField/csvField）"

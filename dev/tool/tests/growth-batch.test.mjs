@@ -36,7 +36,7 @@ T('AI 年度寄语仅发统计数字、不含书名正文与摘录，可降级',
 /* ── 3. 配方库 ── */
 T('配方库含三套内置配方（笔记教练 / 文言精读 / 备考划重点）', /BF\.recipes = \{/.test(SRC) && /id: 'note-coach'/.test(SRC) && /id: 'classic'/.test(SRC) && /id: 'exam'/.test(SRC));
 T('配方白名单不含密钥/端点/备份路径', /SETTING_KEYS: \[[^\]]*'fontSize'/.test(SRC) && !/SETTING_KEYS: \[[^\]]*(apiKey|aiApiKey|aiBase|backupDir)/.test(SRC));
-T('配方可导出/导入并校验 format', /exportCurrent: async function/.test(SRC) && /importText: function/.test(SRC) && /beifeng-recipe/.test(SRC) && /BF\.recipes\.FORMAT/.test(SRC));
+T('配方可导出/导入并校验 format', /exportCurrent: async function/.test(SRC) && /importText: function/.test(SRC) && /zhiyuan-recipe/.test(SRC) && /BF\.recipes\.FORMAT/.test(SRC));
 T('配方库入口：设置行 + 命令 + 点击委托', /data-open-recipes/.test(SRC) && /id: 'book\.recipes'/.test(SRC) && /d\.onClick\('\[data-open-recipes\]'/.test(SRC));
 T('配方面板有套用/导出/导入三键', /data-recipe-apply/.test(SRC) && /data-recipe-export/.test(SRC) && /data-recipe-import/.test(SRC));
 

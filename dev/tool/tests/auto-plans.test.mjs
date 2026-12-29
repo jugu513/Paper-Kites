@@ -61,7 +61,7 @@ ok('浏览器：面板标题「自动预案」', /自动预案<\/h4>/.test(src))
 ok('浏览器：手动体检按钮', /data-plans-run/.test(src) && /立即体检一次/.test(src));
 ok('浏览器：执行记录列表', /bf-plans-list/.test(src));
 ok('浏览器：如实标注执行环境', /r\.env === 'service' \? '本机 · ' :/.test(src));
-ok('浏览器：不谎报——非服务模式如实说明', /用「一键启动北风.bat」打开可启用本机服务巡检/.test(src));
+ok('浏览器：不谎报——非服务模式如实说明', /用「一键启动纸鸢.bat」打开可启用本机服务巡检/.test(src));
 
 /* ⑦ 首次提示节流，不轰炸 */
 ok('浏览器：每类预案只提示一次', /_lastPrompt\[id\]/.test(src) && /if \(_lastPrompt\[id\]\) return/.test(src));
@@ -75,12 +75,12 @@ ok('体检：CSS 中性色标跳过', /\.bf-plans-mark\.skip\{color:var\(--text-
 
 /* ⑨ 运行中自愈留痕：AI 换道写入预案记录（不只在巡检时被动发现） */
 ok('预案：暴露 note() 供其它模块写记录', /function note\(id, name, action, ok, env\)/.test(src) && /note: note/.test(src));
-const aiGate = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '110.js'), 'utf8');
+const aiGate = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '109.js'), 'utf8');
 ok('AI 换道写入预案留痕', /BF\.plans\.note\('ai-reroute'/.test(aiGate) && /已自动改走本机转发/.test(aiGate));
 ok('AI 换道留痕有防御性守卫', /if \(BF\.plans && BF\.plans\.note\)/.test(aiGate));
 
 /* ⑩ 更多运行中自愈留痕 */
-const healSrc = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '145.js'), 'utf8');
+const healSrc = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '143.js'), 'utf8');
 const ttsSrc = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '092.js'), 'utf8');
 ok('数据体检完成写入预案留痕', /BF\.plans\.note\('data-heal'/.test(healSrc));
 ok('数据体检留痕有防御守卫', /if \(BF\.plans && BF\.plans\.note\)/.test(healSrc));
@@ -88,7 +88,7 @@ ok('朗读引擎降级写入预案留痕', /BF\.plans\.note\('tts-fallback'/.tes
 ok('朗读降级留痕有防御守卫', /if \(BF\.plans && BF\.plans\.note\)/.test(ttsSrc));
 
 /* ⑪ 顶栏常驻出口：后台跑着的东西按项目原则要有顶栏门 */
-const topSrc = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '152.js'), 'utf8');
+const topSrc = fs.readFileSync(path.join(PUB, 'dev', 'src', 'script', '150.js'), 'utf8');
 ok('预案有顶栏常驻出口', /data-plans-chip/.test(topSrc) && /PLANS_HTML/.test(topSrc));
 ok('预案顶栏按钮有读屏名', /aria-label="打开自动预案"/.test(topSrc));
 ok('预案顶栏按钮无角标不打扰', !/plans-chip.*noti-bell__n/.test(topSrc));

@@ -8,8 +8,8 @@ import vm from 'node:vm';
 const SRC = readMaster(TXT);
 const t = makeTally();
 
-/* 抽 onWheel（175.js），连同它上方的节流变量 */
-/* overlayOpen 是 175.js 同闭包内的兄弟函数，测试桩里给个可控替身 */
+/* 抽 onWheel（173.js），连同它上方的节流变量 */
+/* overlayOpen 是 173.js 同闭包内的兄弟函数，测试桩里给个可控替身 */
 const block = 'let _zwAt = 0;\nfunction overlayOpen(){ return BF.sheet.anyOpen(); }\nfunction onWheel(e) {' + extract(SRC, 'function onWheel(e) {', '/* ---------- 5. 笔记/书签导出 Markdown ---------- */');
 let zooms = 0, prevented = 0, clock = 1000;
 const stub = {
@@ -67,7 +67,7 @@ fire({ ctrlKey: true, deltaY: -100 });
 t.check('面板打开时不缩放', zooms === 0);
 
 /* ⑧ 复用唯一实现 zoomBy，不自带钳位 */
-const src175 = fs.readFileSync(path.join(ROOT, '..', 'dev', 'src', 'script', '175.js'), 'utf8');
+const src175 = fs.readFileSync(path.join(ROOT, '..', 'dev', 'src', 'script', '173.js'), 'utf8');
 t.check('onWheel 走 BF.enh.zoomBy', /BF\.enh\.zoomBy\(e\.deltaY/.test(src175));
 t.check('节流阈值在场', /now - _zwAt < 70/.test(src175));
 t.check('wheel 注册 passive:false + capture', /passive: false, capture: true/.test(src175));

@@ -1,230 +1,265 @@
-/* L13. EPUB 导入 —— 零依赖纯文本抽取。
-   链路：手解 zip（store + deflate-raw，解压用浏览器原生 DecompressionStream）
-   → META-INF/container.xml 定位 OPF → manifest/spine → 目录（EPUB3 nav 优先，NCX 回退）
-   → 逐章 XHTML 剥标签、解实体，产出 [{title, content}] 直接入现有入库管线。
-   取舍：不保图片不保排版——EPUB 的价值在结构（目录/章节），样式交给纸鸢自己的排版引擎，
-   图片与 CSS 一律丢弃，正文是纯文本（与 TXT 导入同一条渲染路径，划线/朗读零适配）。
-   兼容：DecompressionStream('deflate-raw') 需 Chrome/Edge 103+、Firefox 113+、Safari 16.4+；
-   不支持时 parse 抛错，导入通道如实报「EPUB 解析失败」，不产出半成品书。 */
-BF.epub = {
-  /* 命名实体表（对象内单例，随 BF.epub 一起被测试桩抽出，不依赖模块级自由变量）。
-     基础实体 + 外文 EPUB 常见 Latin-1 重音字母/符号；不引外部实体表，零依赖。 */
-  _ENT_MAP: {
-    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-    ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’',
-    mdash: '—', ndash: '–', hellip: '…', middot: '·',
-    copy: '©', reg: '®', trade: '™', times: '×', divide: '÷',
-    laquo: '«', raquo: '»', bull: '•',
-    eacute: 'é', Eacute: 'É', egrave: 'è', Egrave: 'È', ecirc: 'ê', Ecirc: 'Ê', euml: 'ë',
-    aacute: 'á', Aacute: 'Á', agrave: 'à', Agrave: 'À', acirc: 'â', Acirc: 'Â', auml: 'ä', Auml: 'Ä', aring: 'å', Aring: 'Å',
-    iacute: 'í', Iacute: 'Í', igrave: 'ì', Igrave: 'Ì', icirc: 'î', Icirc: 'Î', iuml: 'ï', Iuml: 'Ï',
-    oacute: 'ó', Oacute: 'Ó', ograve: 'ò', Ograve: 'Ò', ocirc: 'ô', Ocirc: 'Ô', ouml: 'ö', Ouml: 'Ö', oslash: 'ø', Oslash: 'Ø',
-    uacute: 'ú', Uacute: 'Ú', ugrave: 'ù', Ugrave: 'Ù', ucirc: 'û', Ucirc: 'Û', uuml: 'ü', Uuml: 'Ü',
-    ntilde: 'ñ', Ntilde: 'Ñ', ccedil: 'ç', Ccedil: 'Ç', szlig: 'ß', yuml: 'ÿ', Yuml: 'Ÿ',
-    aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ', thorn: 'þ', Thorn: 'Þ', eth: 'ð', ETH: 'Ð',
-    micro: 'µ', para: '¶', sect: '§', deg: '°', plusmn: '±', frac12: '½', frac14: '¼', frac34: '¾',
-    cent: '¢', pound: '£', yen: '¥', euro: '€', not: '¬', shy: '\u00ad',
-  },
-
+/* L14. MOBI / AZW3 导入 —— 零依赖 PalmDB 解析。
+   结构（据 MobileRead wiki 与 calibre cPalmdoc 交叉核对）：
+   PalmDB 头 78 字节 + 记录表（每条 8 字节偏移）→ record0 = PalmDOC 头 16B + MOBI 头 + EXTH
+   → 正文记录 [1, PalmDOC.recordCount+1) → 尾随数据裁剪（extra data flags，calibre get_trailing_data 同款）
+   → PalmDOC LZ77 解压（与 calibre cPalmdoc 逐分支一致）→ UTF-8 / CP1252 / GB18030 解码
+   → 纯文本交 BF.smart.chapters 统一分章（本格式没有可靠目录，分章交给既有规则，不另起炉灶）。
+   取舍：HUFF/CDIC（compression=17480）与 DRM 加密一律如实报错，不产出半本书；
+   AZW3/KF8（mobiType=248）与 MOBI 同容器同记录，正文抽取同法，不单开分支。 */
+BF.mobi = {
   sniff: function (buf, name) {
-    if (/\.epub$/i.test(String(name || ''))) return true;
-    return !!(buf && buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b &&
-      (buf[2] === 3 || buf[2] === 5 || buf[2] === 7));
+    if (/\.(?:mobi|azw3?)$/i.test(String(name || ''))) return true;
+    if (!buf || buf.length < 68) return false;
+    const td = new TextDecoder('latin1');
+    const id = td.decode(buf.subarray(60, 68));
+    return id === 'BOOKMOBI' || id === 'TEXtREAd';
   },
 
-  /* ── zip：从尾部找 EOCD → 遍历中央目录 → 按本地头切数据 ── */
-  _unzip: async function (bytes) {
-    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let eocd = -1;
-    const floor = Math.max(0, bytes.length - 22 - 65535);
-    for (let i = bytes.length - 22; i >= floor; i--) {
-      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    }
-    if (eocd < 0) throw new Error('不是有效的 zip（找不到目录尾）');
-    const count = dv.getUint16(eocd + 10, true);
-    let p = dv.getUint32(eocd + 16, true);
-    const td = new TextDecoder('utf-8');
-    const files = {};
-    for (let n = 0; n < count; n++) {
-      if (p + 46 > bytes.length || dv.getUint32(p, true) !== 0x02014b50) throw new Error('zip 中央目录损坏');
-      const method = dv.getUint16(p + 10, true);
-      const csize = dv.getUint32(p + 20, true);
-      const nameLen = dv.getUint16(p + 28, true);
-      const extraLen = dv.getUint16(p + 30, true);
-      const cmtLen = dv.getUint16(p + 32, true);
-      const lho = dv.getUint32(p + 42, true);
-      const name = td.decode(bytes.subarray(p + 46, p + 46 + nameLen));
-      if (lho + 30 > bytes.length || dv.getUint32(lho, true) !== 0x04034b50) throw new Error('zip 本地头损坏：' + name);
-      const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
-      const comp = bytes.subarray(start, start + csize);
-      if (method === 0) files[name] = comp;
-      else if (method === 8) files[name] = await this._inflateRaw(comp);
-      else throw new Error('不支持的压缩方式 ' + method + '：' + name);
-      p += 46 + nameLen + extraLen + cmtLen;
-    }
-    return files;
-  },
-
-  _inflateRaw: function (bytes) {
-    if (typeof DecompressionStream !== 'function') {
-      throw new Error('当前浏览器不支持 DecompressionStream（deflate-raw），无法导入压缩 EPUB/DOCX/CBZ；请升级 Chrome/Edge 103+、Firefox 113+ 或 Safari 16.4+ 后重试');
-    }
-    let ds;
-    try { ds = new DecompressionStream('deflate-raw'); }
-    catch (e) {
-      throw new Error('当前浏览器不支持 EPUB/DOCX/CBZ 所需的 deflate-raw 解压；请升级 Chrome/Edge 103+、Firefox 113+ 或 Safari 16.4+ 后重试');
-    }
-    const stream = new Blob([bytes]).stream().pipeThrough(ds);
-    return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
-  },
-
-  /* ── 路径归一：去 fragment、URL 解码、处理 ./ 与 ../ ── */
-  _resolve: function (base, href) {
-    let h = String(href || '').split('#')[0];
-    try { h = decodeURIComponent(h); } catch (e) { /* 坏编码就用原样 */ }
-    const out = [];
-    for (const seg of (base + h).split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') out.pop();
-      else out.push(seg);
-    }
-    return out.join('/');
-  },
-
-  /* ── 实体解码：命名实体 + 十进制/十六进制数字实体 ──
-     补齐外文 EPUB 常见的 Latin-1 实体（&eacute; &agrave; &ouml; 等），原来它们
-     原样显示在正文里。仍只收录常用命名实体，不引外部实体表（零依赖）。
-     map 用模块级常量，避免逐章解码时反复重建对象（见 _ENT_MAP 定义处）。 */
-  _ent: function (s) {
-    const map = this._ENT_MAP;
-    return String(s).replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, function (all, m) {
-      if (m.charAt(0) === '#') {
-        const code = (m.charAt(1) === 'x' || m.charAt(1) === 'X') ? parseInt(m.slice(2), 16) : parseInt(m.slice(1), 10);
-        if (!isFinite(code) || code <= 0 || code > 0x10ffff) return all;
-        try { return String.fromCodePoint(code); } catch (e) { return all; }
+  /* ── PalmDOC LZ77（calibre cPalmdoc.c 同款分支）：
+     0x01-0x08 = 后跟 N 个字面量；0x00/0x09-0x7F = 字面量；
+     0xC0-0xFF = 空格 + (c^0x80)；0x80-0xBF = 距离长度对（14 位：11 距离 + 3 长度，长度 = 低位+3） */
+  _palmdoc: function (input) {
+    let cap = Math.max(input.length * 4, 1024);
+    let out = new Uint8Array(cap);
+    let o = 0;
+    const ensure = function (need) {
+      if (o + need <= cap) return;
+      while (cap < o + need) cap *= 2;
+      const b = new Uint8Array(cap);
+      b.set(out.subarray(0, o));
+      out = b;
+    };
+    let i = 0;
+    const n = input.length;
+    while (i < n) {
+      const c = input[i++];
+      if (c >= 1 && c <= 8) {
+        ensure(c);
+        for (let k = 0; k < c && i < n; k++) out[o++] = input[i++];
+      } else if (c <= 0x7f) {
+        ensure(1); out[o++] = c;
+      } else if (c >= 0xc0) {
+        ensure(2); out[o++] = 0x20; out[o++] = c ^ 0x80;
+      } else if (i < n) {
+        const v = (c << 8) + input[i++];
+        const di = (v & 0x3fff) >> 3;
+        const ln = (v & 7) + 3;
+        if (di <= o && di > 0) {
+          ensure(ln);
+          for (let k = 0; k < ln; k++) { out[o] = out[o - di]; o++; }
+        }
       }
-      return Object.prototype.hasOwnProperty.call(map, m) ? map[m] : all;
-    });
+    }
+    return out.subarray(0, o);
   },
 
-  _clean: function (s) {
-    return this._ent(String(s).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  /* ── 变宽整数（MOBI variable-width integer）：从尾部倒着读，
+     低 7 位累积、最高位 = 终止标志；返回 {sz, consumed} ── */
+  _decintBack: function (bytes, end) {
+    let val = 0, consumed = 0;
+    const acc = [];
+    for (let p = end - 1; p >= 0; p--) {
+      const b = bytes[p];
+      acc.push(b & 0x7f);
+      consumed++;
+      if (b & 0x80) break;
+      if (consumed > 4) break;
+    }
+    acc.reverse();
+    for (const b of acc) val = (val << 7) | b;
+    return { sz: val, consumed: consumed };
   },
 
-  _attr: function (tag, name) {
-    const m = String(tag).match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"')) ||
-      String(tag).match(new RegExp('\\b' + name + "\\s*=\\s*'([^']*)'"));
-    return m ? m[1] : '';
+  /* ── 尾随数据裁剪（calibre get_trailing_data 同款）：
+     extraDataFlags 每个置位 bit 对应一段 <payload><变宽长度>；
+     bit0 另管尾部多字节重叠字符（低 2 位定长） ── */
+  _stripTrailing: function (rec, flags) {
+    if (!flags) return rec;
+    let end = rec.length;
+    let f = flags >> 1;
+    while (f) {
+      if (f & 1) {
+        const { sz, consumed } = this._decintBack(rec, end);
+        if (sz > consumed && sz <= end) end -= sz;
+        else if (sz <= end) end -= sz;
+        else break;
+      }
+      f >>= 1;
+    }
+    if (flags & 1) {
+      if (end < 1) return rec.subarray(0, 0);
+      const sz = (rec[end - 1] & 3) + 1;
+      if (sz <= end) end -= sz;
+    }
+    return rec.subarray(0, end);
   },
 
-  /* ── XHTML → 纯文本（与墨栖 html.js 同思路：块/行分明，行内强调不换行）：
-     ① 先摘 ruby 注音——<rt>/<rp> 丢弃，只留汉字本体，否则「字zì」满屏噪音；
-     ② 去脚本/样式/注释；③ 块级标签换行；④ 剥余下标签、解实体、压空白。 */
-  _html2Text: function (html) {
-    let s = String(html);
-    s = s.replace(/<rt[\s\S]*?<\/rt>/gi, '');
-    s = s.replace(/<rp[\s\S]*?<\/rp>/gi, '');
-    s = s.replace(/<\/?ruby>/gi, '');
-    s = s.replace(/<script[\s\S]*?<\/script>/gi, ' ');
-    s = s.replace(/<style[\s\S]*?<\/style>/gi, ' ');
-    s = s.replace(/<!--[\s\S]*?-->/g, ' ');
-    s = s.replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|section|article|table|ul|ol|dl|dd|dt|figure|figcaption|pre|header|footer|main|aside)>/gi, '\n');
-    s = s.replace(/<br\s*\/?>/gi, '\n');
-    s = s.replace(/<hr\s*\/?>/gi, '\n');
-    s = s.replace(/<[^>]+>/g, ' ');
-    s = this._ent(s);
-    return s.replace(/\r/g, '').split('\n')
-      .map(function (l) { return l.replace(/[ \t ]+/g, ' ').trim(); })
-      .filter(Boolean).join('\n').trim();
+  /* ── 解码：MOBI 头给了编码就按它走；老 PalmDOC 没头的，UTF-8 严格试、
+     失败转 GB18030、再失败落 CP1252（中文掌上书常见 GBK 系） ── */
+  _decode: function (bytes, encoding) {
+    const tryDec = function (label) {
+      try { return new TextDecoder(label, { fatal: true }).decode(bytes); } catch (e) { return null; }
+    };
+    if (encoding === 65001) return tryDec('utf-8') || new TextDecoder('utf-8').decode(bytes);
+    if (encoding === 1252) return new TextDecoder('windows-1252').decode(bytes);
+    return tryDec('utf-8') || tryDec('gb18030') || new TextDecoder('windows-1252').decode(bytes);
   },
 
   /* ── 主链路 ── */
   parse: async function (bytes) {
-    if (!bytes || bytes.length < 4) throw new Error('文件为空');
-    const files = await this._unzip(bytes);
-    const cont = files['META-INF/container.xml'];
-    if (!cont) throw new Error('缺 META-INF/container.xml（不是 EPUB）');
-    const td = new TextDecoder('utf-8');
-    /* DRM / 加密友好拒绝（任务书 P1）：有 encryption.xml 且声明了 EncryptedData，
-       说明章节被加密。程序不破解 DRM，也不把密文当正文解出一本乱码书——
-       在解析任何章节之前就明确拒绝，附一句「需要你自己先解密」的出路。
-       注意只拒绝"确实声明加密"的，不因文件名含 encryption 就误杀普通 EPUB。 */
-    const encXml = files['META-INF/encryption.xml'];
-    if (encXml && /<[A-Za-z0-9]*:?EncryptedData\b/i.test(td.decode(encXml))) {
-      throw new Error('这是受 DRM/加密保护的 EPUB，暂不支持打开。请用你自己的方式先解密，再导入解密后的文件（本程序不破解 DRM）');
-    }
-    const contXml = td.decode(cont);
-    const opfPath = (contXml.match(/<rootfile[^>]*full-path="([^"]+)"/) || [])[1];
-    if (!opfPath || !files[opfPath]) throw new Error('缺 OPF 清单：' + (opfPath || '未声明 rootfile'));
-    const opf = td.decode(files[opfPath]);
-    const base = opfPath.indexOf('/') >= 0 ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
-    const title = this._clean((opf.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/) || [])[1] || '') ||
-      this._clean((opf.match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1] || '');
-    const creator = this._clean((opf.match(/<dc:creator[^>]*>([\s\S]*?)<\/dc:creator>/) || [])[1] || '');
+    if (!bytes || bytes.length < 86) throw new Error('文件太小，不是 MOBI');
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u16 = function (p) { return dv.getUint16(p, false); };
+    const u32 = function (p) { return dv.getUint32(p, false); };
+    const numRec = u16(76);
+    if (numRec < 1 || 78 + numRec * 8 > bytes.length) throw new Error('PalmDB 记录表损坏');
+    const offs = [];
+    for (let i = 0; i < numRec; i++) offs.push(u32(78 + i * 8));
+    for (let i = 1; i < numRec; i++) if (offs[i] < offs[i - 1]) throw new Error('PalmDB 记录偏移乱序');
+    const recEnd = function (i) { return i < numRec - 1 ? offs[i + 1] : bytes.length; };
+    const rec0 = bytes.subarray(offs[0], recEnd(0));
+    if (rec0.length < 16) throw new Error('record0 损坏');
+    const compression = dv.getUint16(offs[0], false);
+    const encryption = dv.getUint16(offs[0] + 12, false);
+    if (encryption !== 0) throw new Error('带 DRM 加密，暂不支持');
+    if (compression === 17480) throw new Error('HUFF/CDIC 压缩暂不支持');
+    if (compression !== 1 && compression !== 2) throw new Error('未知压缩方式 ' + compression);
 
-    /* manifest：id → {href, type, props} */
-    const man = {};
-    const itemRe = /<item\b[^>]*\/?>/g;
-    let m;
-    while ((m = itemRe.exec(opf))) {
-      const id = this._attr(m[0], 'id');
-      const href = this._attr(m[0], 'href');
-      if (id && href) man[id] = { href: href, type: this._attr(m[0], 'media-type'), props: this._attr(m[0], 'properties') };
-    }
-    /* spine：阅读顺序；href 为绝对 URL 的条目跳过 */
-    const spine = [];
-    const sr = /<itemref\b[^>]*\/?>/g;
-    while ((m = sr.exec(opf))) {
-      const it = man[this._attr(m[0], 'idref')];
-      if (it && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(it.href)) spine.push(it);
-    }
-    if (!spine.length) throw new Error('OPF spine 为空');
-
-    /* 目录映射：相对路径（去 fragment）→ 标签。EPUB3 nav 优先，EPUB2 NCX 回退。 */
-    const tocMap = {};
-    const manList = Object.keys(man).map(function (k) { return man[k]; });
-    const navItem = manList.filter(function (i) { return /(^|\s)nav(\s|$)/.test(i.props); })[0];
-    const ncxId = (opf.match(/<spine[^>]*\btoc="([^"]+)"/) || [])[1];
-    const ncxItem = manList.filter(function (i) { return /dtbncx/.test(i.type); })[0] || (ncxId ? man[ncxId] : null);
-    const navPath = navItem ? this._resolve(base, navItem.href) : '';
-    const ncxPath = ncxItem ? this._resolve(base, ncxItem.href) : '';
-    if (navPath && files[navPath]) {
-      const xml = td.decode(files[navPath]);
-      const tb = navPath.slice(0, navPath.lastIndexOf('/') + 1);
-      const re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-      while ((m = re.exec(xml))) {
-        const p = this._resolve(tb, m[1]);
-        if (files[p] && !tocMap[p]) tocMap[p] = this._clean(m[2]);
+    const td4 = new TextDecoder('latin1');
+    let encoding = 0, firstImage = 0xffffffff, fullName = '', exthTitle = '', exthAuthor = '';
+    let extraFlags = 0, textRecCount = 0;
+    const mobiId = td4.decode(rec0.subarray(16, 20));
+    if (mobiId === 'MOBI' && rec0.length >= 24) {
+      const headerLen = u32(offs[0] + 20);
+      if (rec0.length >= 32) encoding = u32(offs[0] + 28);
+      if (rec0.length >= 84) textRecCount = 0; /* PalmDOC 字段已给，占位防误读 */
+      if (rec0.length >= 112) firstImage = u32(offs[0] + 108);
+      if (rec0.length >= 92) {
+        const fnOff = u32(offs[0] + 84), fnLen = u32(offs[0] + 88);
+        if (fnLen > 0 && fnLen < 1024 && fnOff + fnLen <= rec0.length) {
+          fullName = new TextDecoder('utf-8').decode(rec0.subarray(fnOff, fnOff + fnLen)).replace(/\0+$/, '').trim();
+        }
       }
-    } else if (ncxPath && files[ncxPath]) {
-      const xml = td.decode(files[ncxPath]);
-      const tb = ncxPath.slice(0, ncxPath.lastIndexOf('/') + 1);
-      const re = /<navPoint[\s\S]*?<text>([\s\S]*?)<\/text>[\s\S]*?<content[^>]*src="([^"]+)"/g;
-      while ((m = re.exec(xml))) tocMap[this._resolve(tb, m[2])] = this._clean(m[1]);
+      if (rec0.length >= 244) extraFlags = u32(offs[0] + 240);
+      const exthFlags = rec0.length >= 132 ? u32(offs[0] + 128) : 0;
+      if ((exthFlags & 0x40) && 16 + headerLen + 12 <= rec0.length) {
+        const es = 16 + headerLen;
+        if (td4.decode(rec0.subarray(es, es + 4)) === 'EXTH') {
+          const exthLen = dv.getUint32(offs[0] + es + 4, false);
+          const cnt = dv.getUint32(offs[0] + es + 8, false);
+          let p = es + 12;
+          const bound = Math.min(es + exthLen, rec0.length);
+          for (let k = 0; k < cnt && p + 8 <= bound; k++) {
+            const t = dv.getUint32(offs[0] + p, false);
+            const l = dv.getUint32(offs[0] + p + 4, false);
+            if (l < 8 || p + l > bound) break;
+            if (t === 100 && !exthAuthor) exthAuthor = new TextDecoder('utf-8').decode(rec0.subarray(p + 8, p + l)).replace(/\0+$/, '').trim();
+            if (t === 503 && !exthTitle) exthTitle = new TextDecoder('utf-8').decode(rec0.subarray(p + 8, p + l)).replace(/\0+$/, '').trim();
+            p += l;
+          }
+        }
+      }
     }
+    /* PDB 库名兜底（31 字节，C 串） */
+    let pdbName = '';
+    try {
+      pdbName = new TextDecoder('utf-8').decode(bytes.subarray(0, 32)).replace(/\0[\s\S]*$/, '').trim();
+    } catch (e) { pdbName = ''; }
 
-    /* 逐章抽取：spine 顺序，只取 html 类型；空章过滤；标题 = 目录标签 → 首个 h1-h3 → 序号 */
-    const chapters = [];
-    for (const it of spine) {
-      const isHtml = /html/.test(it.type) || /\.x?html$/i.test(it.href);
-      if (!isHtml) continue;
-      const path = this._resolve(base, it.href);
-      const data = files[path];
-      if (!data) continue;
-      const html = td.decode(data);
-      /* <head>（含 <title>）不进正文：否则 .xhtml 的 <title>第二章</title> 会被抽成首行「第二章」，
-         与 h1「第二章 落雨」拼成「第二章 第二章 落雨」，下面那行「首行恰是标题」的去重也就对不上号了。 */
-      let text = this._html2Text(html.replace(/<head[\s\S]*?<\/head>/i, ''));
-      if (!text) continue;
-      const head = (html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/) || [])[1];
-      const cTitle = tocMap[path] || (head ? this._clean(head) : '') || ('第 ' + (chapters.length + 1) + ' 章');
-      /* 首行恰是标题（h1 抽出来的）就不在正文里留一份重复 */
-      const firstLine = text.split('\n')[0];
-      if (firstLine && firstLine.trim() === cTitle && text.indexOf('\n') > 0) text = text.slice(text.indexOf('\n') + 1);
-      chapters.push({ title: cTitle, content: text });
+    /* 正文记录上界：PalmDOC.recordCount（= 用于正文的记录数）最权威，
+       再用 firstImage 封顶，防止把图片/FLIS 垃圾当正文解压 */
+    textRecCount = dv.getUint16(offs[0] + 8, false);
+    let end = textRecCount + 1;
+    if (!(end >= 2 && end <= numRec)) end = numRec;
+    if (firstImage >= 2 && firstImage < end) end = firstImage;
+
+    const parts = [];
+    for (let r = 1; r < end; r++) {
+      let rec = bytes.subarray(offs[r], recEnd(r));
+      if (!rec.length) continue;
+      rec = this._stripTrailing(rec, extraFlags);
+      if (compression === 2) rec = this._palmdoc(rec);
+      parts.push(rec);
     }
-    if (!chapters.length) throw new Error('没有可读章节');
-    return { title: title, creator: creator, chapters: chapters };
+    let total = 0;
+    for (const p of parts) total += p.length;
+    if (!total) throw new Error('没有可读正文记录');
+    const joined = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { joined.set(p, at); at += p.length; }
+    const raw = this._decode(joined, encoding);
+    if (!raw || !raw.trim()) throw new Error('正文解码为空');
+    /* MOBI 正文是 Mobi7 HTML；剥标签后交统一分章 */
+    const text = BF.epub._html2Text(raw);
+    if (!text) throw new Error('没有可读正文');
+    return {
+      title: exthTitle || fullName || pdbName || '',
+      creator: exthAuthor || '',
+      text: text,
+    };
   },
 };
-/* EPUB 段结束 */
+/* PDB / PRC（PalmDOC 纯文本，无 MOBI 头）—— 复用上面 MOBI 的 PalmDB 头/记录表/
+   LZ77 解压/尾随裁剪/解码四件套，差别只在两处：
+   ① record0 没有 MOBI/EXTH 头，编码靠 _decode 的 UTF-8→GB18030→CP1252 兜底；
+   ② 正文是**纯文本**而非 Mobi7 HTML，不能过 _html2Text（那会把 < > 当标签剥）。
+   参照 MobileRead PalmDOC 格式与 calibre cPalmdoc，零依赖自写，不是照搬。 */
+BF.pdb = {
+  sniff: function (buf, name) {
+    const nm = String(name || '');
+    if (/\.(?:pdb|prc)$/i.test(nm)) return true;
+    /* 明确是 MOBI 家族的扩展名让给 MOBI（其内部 ID 也可能是 TEXtREAd） */
+    if (/\.(?:mobi|azw3?)$/i.test(nm)) return false;
+    if (!buf || buf.length < 68) return false;
+    const id = new TextDecoder('latin1').decode(buf.subarray(60, 68));
+    /* TEXtREAd / REAdr 是 PalmDOC 纯文本数据库的 type+creator 常见组合；
+       BOOKMOBI 归 MOBI（order 里 PDB 在前，这里显式排除避免抢）。 */
+    return id === 'TEXtREAd' || id === 'REAdr' || id === 'TEXtREAD' || id === 'PalmDOC';
+  },
+  parse: async function (bytes) {
+    if (!bytes || bytes.length < 86) throw new Error('文件太小，不是 PDB/PRC');
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u16 = function (p) { return dv.getUint16(p, false); };
+    const u32 = function (p) { return dv.getUint32(p, false); };
+    const numRec = u16(76);
+    if (numRec < 1 || 78 + numRec * 8 > bytes.length) throw new Error('PalmDB 记录表损坏');
+    const offs = [];
+    for (let i = 0; i < numRec; i++) offs.push(u32(78 + i * 8));
+    for (let i = 1; i < numRec; i++) if (offs[i] < offs[i - 1]) throw new Error('PalmDB 记录偏移乱序');
+    const recEnd = function (i) { return i < numRec - 1 ? offs[i + 1] : bytes.length; };
+    const rec0 = bytes.subarray(offs[0], recEnd(0));
+    if (rec0.length < 16) throw new Error('record0 损坏');
+    const compression = u16(offs[0]);
+    /* PalmDOC 头布局（MobileRead）：0=compression(2), 2=unused(2), 4=textLength(4),
+       8=recordCount(2), 10=recordSize(2), 12=encryption(2)。加密值非 0 拒收，不产半本书。 */
+    const encryption = u16(offs[0] + 12);
+    if (encryption !== 0) throw new Error('带 DRM 加密，暂不支持');
+    if (compression === 17480) throw new Error('HUFF/CDIC 压缩暂不支持');
+    if (compression !== 1 && compression !== 2) throw new Error('未知压缩方式 ' + compression);
+    /* recordCount（偏移 8）= 正文记录数；file 末尾可能还有图片/索引记录，只取 [1, count+1)。
+       trailing data 是 MOBI 扩展，纯 PalmDOC 没有，故不调 _stripTrailing。 */
+    const textRecCount = u16(offs[0] + 8);
+    let end = textRecCount + 1;
+    if (!(end >= 2 && end <= numRec)) end = numRec;
+    const parts = [];
+    for (let r = 1; r < end; r++) {
+      let rec = bytes.subarray(offs[r], recEnd(r));
+      if (!rec.length) continue;
+      if (compression === 2) rec = BF.mobi._palmdoc(rec);
+      parts.push(rec);
+    }
+    let total = 0;
+    for (const p of parts) total += p.length;
+    if (!total) throw new Error('没有可读正文记录');
+    const joined = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { joined.set(p, at); at += p.length; }
+    /* 纯文本：直接解码，不过 _html2Text。CRLF 归一为 LF 由统一分章处理。 */
+    const text = BF.mobi._decode(joined, 0);
+    if (!text || !text.trim()) throw new Error('正文解码为空');
+    let pdbName = '';
+    try { pdbName = new TextDecoder('utf-8').decode(bytes.subarray(0, 32)).replace(/\0[\s\S]*$/, '').trim(); } catch (e) { pdbName = ''; }
+    return { title: pdbName, creator: '', text: text };
+  },
+};
+/* MOBI 段结束 */

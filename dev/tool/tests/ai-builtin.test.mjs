@@ -21,7 +21,7 @@ ok('默认模型留空（由 rec 兜底 lite）', /aiProvider:\s*'xinghuo',\s*ai
 const xhLine = src.split('\n').find((l) => /id:\s*'xinghuo'/.test(l)) || '';
 ok('讯飞带免费通道（key 引用 _BUILTIN）', /key:\s*BF\.ai\._BUILTIN/.test(xhLine));
 ok('讯飞内置档钉死 lite', /builtinModel:\s*'lite'/.test(xhLine) && /rec:\s*'lite'/.test(xhLine));
-ok('服务商显示名为北风内置', /id:\s*'xinghuo',\s*name:\s*'北风内置'/.test(xhLine));
+ok('服务商显示名为纸鸢内置', /id:\s*'xinghuo',\s*name:\s*'纸鸢内置'/.test(xhLine));
 ['deepseek', 'qwen', 'kimi', 'openrouter', 'zhipu', 'volc', 'tokenriver', 'diandian'].forEach(function (id) {
   ok('列表含 ' + id, new RegExp("id:\\s*'" + id + "'").test(src));
 });
@@ -45,7 +45,7 @@ const restored = box.BF.ai._BUILTIN;
 ok('运行时能还原参数（两段式、长度 41）', typeof restored === 'string' && restored.length === 41 && /^[^:]+:[^:]+$/.test(restored), '长度 ' + (restored || '').length);
 
 /* ④ 硬锁逻辑在场：用内置通道时非 builtinModel 被拒 */
-ok('call 中有内置档硬锁判据', /_usesBuiltin/.test(src) && /builtinModel/.test(src) && /北风内置仅提供免费档/.test(src));
+ok('call 中有内置档硬锁判据', /_usesBuiltin/.test(src) && /builtinModel/.test(src) && /纸鸢内置仅提供免费档/.test(src));
 ok('硬锁判据含「用户没填自己 key」条件', /!BF\.settings\.get\('aiApiKey'\)/.test(src) && /!opts\.key/.test(src));
 
 /* ⑤ README 统一「配备免费模型」口径（README 不在母本里，单独读） */

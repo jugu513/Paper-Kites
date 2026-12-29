@@ -27,7 +27,7 @@ t.check('手势: 单击热区 250ms 让位双击', /\}, 250\)/.test(gest));
 t.check('手势: 单击翻页 ttsTap 时让位朗读', /get\('ttsTap'\)\)\s*return/.test(gest));
 t.check('手势: turnZone off 不触发单击翻页', /zone === 'off' \|\| BF\.appState\.currentPage/.test(gest));
 
-/* ── 设置 UI（136.js） ── */
+/* ── 设置 UI（134.js） ── */
 const reading = between("BF.settingsUI.register('reading'", "\nBF.settingsUI.register");
 t.check('设置: 对齐四选（替换旧 justify）', /_sel\('textAlign'/.test(reading) && /'居中'/.test(reading));
 t.check('设置: 滑动翻页开关', /_sel\('swipeEnabled'/.test(reading));

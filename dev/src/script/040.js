@@ -239,7 +239,6 @@ BF.app.renderBookshelf = function (opts) {
   try { BF.settings.regEnum('shelfSort', Object.keys(sorters)); } catch (e) {}
   try { BF.settings.regEnum('moreMenuStyle', ['dropdown', 'panel']); } catch (e) {}
   try { BF.settings.regEnum('uiStyle', ['classic', 'gazette']); } catch (e) {}
-  try { BF.settings.regEnum('aiConvLang', ['en', 'zh']); } catch (e) {}
   if (sorters[sort]) {
     /* 升降序因子：每个 sorter 原样就是既有的「降序基准」（recent/imported/progress/words
        是 b-a；title 是 a.localeCompare(b)——原样即用户习惯了多年的顺序）。

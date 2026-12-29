@@ -19,9 +19,8 @@ t.check('收纳: 数据与工具组保留 data', /'data'/.test(dataGroup));
 const summary = between('BF.settingsUI.summary = function (id) {', 'return \'\';\n};');
 t.check('摘要: guard 分支存在', /id === 'guard'/.test(summary));
 t.check('摘要: plans 分支存在', /id === 'plans'/.test(summary));
-t.check('摘要: terminal 分支存在', /id === 'terminal'/.test(summary));
 const guardSum = between("if (id === 'guard')", "if (id === 'plans')");
-const plansSum = between("if (id === 'plans')", "if (id === 'terminal')");
+const plansSum = between("if (id === 'plans')", "if (id === 'help')");
 t.check('摘要: guard 反映本机服务在线态', /BF\.ctl\.available/.test(guardSum));
 t.check('摘要: plans 反映记录条数', /BF\.plans\.history/.test(plansSum));
 

@@ -1,7 +1,7 @@
 /* 第23轮：书籍信息弹窗保存健壮性。
    借鉴 Calibre-Web-NextGen 私人书评（保存失败保留草稿可重试、取消只丢当前编辑、
    删除需确认）与 ebmeta/metadata-editor（保存前校验、备份、撤销）。
-   真实缺口：155.js 点保存先 dismiss() 关窗再异步 save()，写失败弹窗已关、草稿丢失、
+   真实缺口：153.js 点保存先 dismiss() 关窗再异步 save()，写失败弹窗已关、草稿丢失、
    无从重试；书名为空静默吞掉；无未保存改动提示；无防重复点击。 */
 import { readMaster, makeTally } from '../harness.mjs';
 import { TXT } from '../patch.mjs';

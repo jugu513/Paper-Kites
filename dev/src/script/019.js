@@ -385,17 +385,6 @@ document.addEventListener('click', function (e) {
   try { BF.sheet.close(id); } catch (err) {}
 });
 
-/* 跳转锚点委托：使用手册「DSL 手册」段的跳转按钮 ——
-   直达 BF.dslUI.toggle() 打开终端，
-   正文由 ctx.tools.exportManual() 导出的 .md 提供（顶栏「手册」按钮导出）。
-   「更新日志」是使用手册的独立页签（BF.help.open('changelog')），
-   不经此委托。 */
-document.addEventListener('click', function (e) {
-  const t = e.target && e.target.closest ? e.target.closest('[data-help-goto-dsl]') : null;
-  if (!t) return;
-  if (BF.dslUI && typeof BF.dslUI.toggle === 'function') BF.dslUI.toggle();
-});
-
 /* ============================================================
    通用状态组件（三态组件化）
    ------------------------------------------------------------

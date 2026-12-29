@@ -17,7 +17,7 @@ t.check('聚合: 周一为首日', /\(d\.getDay\(\) \+ 6\) % 7/.test(stats));
 t.check('聚合: 返回 sec/days/activeDays', /sec: sec, days: days, activeDays: activeDays/.test(stats));
 t.check('聚合: 导出 periodSum', /windowSum, periodSum/.test(stats));
 
-/* ── 静态：统计面板周/月汇总（127.js） ── */
+/* ── 静态：统计面板周/月汇总（126.js） ── */
 const panel = between('BF.statsPanel = (function () {', '\nBF.statsPanel.open');
 t.check('面板: 调用 periodSum week/month', /periodSum\(daily, 'week'\)/.test(panel) && /periodSum\(daily, 'month'\)/.test(panel));
 t.check('面板: 自然周/本月展示', /本周（自然周）/.test(panel) && /本月 '/.test(panel));
@@ -25,10 +25,10 @@ t.check('面板: 近7天口径改名避免混淆', /分钟近7天/.test(panel));
 t.check('面板: stat-periods 容器', /class="stat-periods"/.test(panel));
 t.check('CSS: stat-periods', /\.stat-periods\s*\{/.test(CSS));
 
-/* ── 静态：热力图增强（175.js） ── */
+/* ── 静态：热力图增强（173.js） ── */
 t.check('热力图: 本月天数复用 periodSum', /periodSum\(daily, 'month'\)/.test(SRC) && /本月 ' \+ _mo\.activeDays \+ ' 天/.test(SRC));
 
-/* ── 静态：SHA-256 校验（144.js） ── */
+/* ── 静态：SHA-256 校验（142.js） ── */
 const bk = between('BF.bk = (function () {', '\n/* ===');
 const shaFn = between('async function _sha256(data)', '\n  async function _snapshot');
 t.check('SHA: _sha256 用 subtle.digest', /crypto\.subtle\.digest\('SHA-256'/.test(shaFn));
@@ -40,11 +40,11 @@ t.check('恢复: 老校验路径保留', /bk\.checksum/.test(bk) && /_ckSum\(bk\
 t.check('导出: 提示带校验码前缀', /bk\.sha256\.slice\(0, 8\)/.test(bk));
 t.check('模块: 暴露 _sha256', /_ckSum, _sha256, snapshotObject/.test(bk));
 
-/* ── 静态：备份命名标签（144.js + 158.js） ── */
+/* ── 静态：备份命名标签（142.js + 156.js） ── */
 t.check('备份: autoNow 接收 label', /async function autoNow\(label\)/.test(bk));
 t.check('备份: label 清洗存 bk', /bk\.label = _lb/.test(bk));
 t.check('备份: exportFull 接收 label', /async function exportFull\(passphrase, withSecrets, label\)/.test(bk));
-t.check('备份: 文件名带标签', /const _fn = '北风备份_'[\s\S]{0,80}_lb/.test(bk));
+t.check('备份: 文件名带标签', /const _fn = '纸鸢备份_'[\s\S]{0,80}_lb/.test(bk));
 t.check('备份: exportWithAsk 透传 label', /function exportWithAsk\(label\)/.test(bk) && /exportFull\(p, r === 'enc-secrets', label\)/.test(bk));
 const baseui = between('BF.base = (function () {', '\n/* ===');
 t.check('备份UI: 标签输入框', /id="bk-label"/.test(baseui) && /maxlength="24"/.test(baseui));

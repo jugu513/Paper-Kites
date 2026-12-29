@@ -1,328 +1,471 @@
-/* ================= 版本快照（日志只描述能力现状，不记过程） =================
-   不按版本记「改了什么」，按域记「现在是什么」。
-   结构：数组 [{ ver, date, note?, groups: [{ name, items:[] }] }]，按版本号降序渲染；
-   items 平铺数组同样兼容，可直接混用。
-   约定：改动落在哪个域就更新那个域的快照条；快照描述当前事实，写不出来的就不写。 */
-BF.settingsUI.UPDATE_LOG = [
-  {
-    ver: 'V0.1.0', date: '2026-12-25',
-    note: '预览版。补充分享、导出与手机端的基础能力。',
-    groups: [
-      { name: '阅读与首启', items: [
-        '新增《古文小品五篇》示例书，空书架可直接打开',
-        '首次启动引导四步：导入书籍、先读示例书、调整排版、开启朗读；设置里新增读书卡片、配方库、剪藏书签与转发器入口',
-      ]},
-      { name: '分享与导出', items: [
-        '读书卡片：竖版 3:4 / 方版 1:1 / 横版 16:9，可加批注、复制图片或保存 PNG；划线条目可直接生成',
-        '年度 / 月度阅读报告与书架书单长图，数据取自本机阅读记录与标注',
-        '轻读包：书籍正文、划线、便签与进度导出为单个 HTML，打开后自动导入并合并批注',
-        '配方库：提示词与阅读偏好可套用、导出、导入，不含密钥、AI 端点与备份路径',
-      ]},
-      { name: '导入与联动', items: [
-        '剪藏书签与 ?clip= 启动导入：在文章页点书签，把当前页交给纸鸢导入',
-        '扫码传书：本地服务生成 15 分钟有效的临时只读链接，手机同一 Wi-Fi 扫码打开',
-        'Android 分享菜单可把链接交给纸鸢',
-      ]},
-      { name: 'AI 与在线', items: [
-        'PWA：内嵌 192 / 512 图标，Service Worker 缓存应用壳，断网刷新仍可打开',
-        '新增硅基流动服务商；429 限流时给出提示并可换用自己的密钥',
-        'Cloudflare Worker 转发模板：白名单校验与可选访问令牌，设置里可导出并开启远程转发',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-rc', date: '2026-12-11',
-    note: '发布候选版。程序进入候选阶段，功能面冻结，接下来只修问题不改设计。',
-    groups: [
-      { name: '界面', items: [
-        '经典与刊 · GAZETTE 两套界面并存于同一文件，「设置 → 外观 → 界面 → 界面方案」切换即时生效，无需重启',
-        '阅读器「更多 → 快捷设置」（遥控器）浮层：排版、字号、配色、朗读常用项的快捷入口，与设置面板同一份数据，改一边另一边跟着变',
-        '主题切换的让步提示改为陈述已发生的事，不再用代劳式措辞',
-      ]},
-      { name: '数据', items: [
-        '版本名统一由一处派生，工具链、成品与文档不再各写各的版本串',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-09',
-    note: '终端换了一套英文外壳（提示符 / 横幅 / 徽章 / 状态栏）并支持多轮对话；设置里可以关掉底部标签栏。',
-    groups: [
-      { name: '终端', items: [
-        '面板标题、模式按钮、权限与 AI 徽章、横幅、提示符、状态栏、输入框提示统一成英文；提示符按页给英文段名（C:\\zhiyuan\\shelf>、C:\\zhiyuan\\<书名>\\ch3>），权限徽章显示 READ / DATA / SECRETS / FULL',
-        '会话态提示符分开：chat> 与 agent>；Esc 退出后回到当前页提示符',
-        '面板自己的回执改英文（manual exported / loaded / run / done / error）；命令本身的输出与 help 仍按中文',
-        '新增设置「终端语言」（默认英文，可切中文）：只切终端自己说的话，包括标题、按钮、徽章、提示符、状态栏、回执与会话提示；命令输出与 help 手册不随它变',
-      ]},
-      { name: 'AI', items: [
-        '终端对话支持多轮：agent 进出会话、agent <问题> 带上下文、agent clear 清历史、agent stop 结束；历史只存问答文本轮，上限 12 轮',
-        'chat 与 agent 两个会话互斥：开一个会收掉另一个（两个方向都收）',
-        'AI 徽章同时显示 chat / agent 的轮数，点它进会话或退出会话',
-      ]},
-      { name: '界面', items: [
-        '设置新增「隐藏底部标签栏」：关掉后首页/书架/笔记/我的四页底栏整体收起，切页与数据不受影响；恢复走顶栏齿轮「设置」，或终端 settings hideTabBar false；改设置即时生效，启动首帧不再先藏后显',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-07',
-    note: '目录的章数与真实列出的章数对齐；超长章与分页模式开章后不再沿用上一章的排版与剩余时间；标题里带句号的章节重新算一章；朗读数字补零；只读档多拦四类出站写法；备份改成先写清单再删文件。',
-    groups: [
-      { name: '阅读', items: [
-        '目录顶部「共 N 章」按真正列在目录里的章数算：以书名行开头的那一章不再被计两次（此前显示 3 章、列表只有 2 行）',
-        '超过 600 段的长章、以及分页模式：开章后字号行距、底栏剩余时间与前后章预取都跟着这一章走（此前这两条路径整段跳过，画面看着对、数字停在上一章）',
-        '「第66章 跟你去过平平淡淡的生活。」这类标题自带句号的章节重新被认成独立一章：目录补回这一条，此前整章并进了上一章',
-        '新增设置「文首信息块面板」：站点导出的书名/作者/字数那一段，可在目录顶部多开一条看原文的面板。只多加一个入口。那一章仍照常列在目录里、照常能跳能标注，开不开都不会少一个字',
-      ]},
-      { name: '朗读', items: [
-        '读数字时补零：10001 读「一万零一」、100000 读「十万」（此前读成「一万一」「一十万」，前者是 11000 的读法）',
-      ]},
-      { name: '安全', items: [
-        '只读档的出站名单补四类写法：new Audio() 起播、RTCPeerConnection、WebTransport、ServiceWorker 注册；拦下时说清拦的是哪一样',
-      ]},
-      { name: '数据', items: [
-        '备份的清单与文件按顺序操作：先把新清单写成功，再删被挤出或要删的 .bfbak 文件。此前反序，清单写失败时会留下指向已删文件的条目（看着在，点开是坏的）',
-        '「清空临时数据」的说明不再列它并不清的项：清的是 AI 摘要缓存、导航历史、搜索历史、内存预取与朗读音频缓存',
-      ]},
-      { name: '界面', items: [
-        '书架顶部的「标签筛选」与「分组筛选」各自保留自己的下拉：增强一个不再把另一个顶掉（此前后一个会把前一个的箭头框挤成 1px，看着像控件坏了）',
-      ]},
-      { name: '外观', items: [
-        '材质轴的明暗跟着外观档走，不再跟着系统：Apple 与混搭材质在浅色外观下是真浅色（此前深色侧靠系统偏好，浅色侧整块缺失）',
-        '新增「混搭」材质：外壳（书架、曲径、抽屉、设置）用 Apple 那一套，阅读页保持原生排版',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-06',
-    note: '首页热力图以今天收尾并按方向键走格；阅读器底栏不再被全局导航压住；带书名的首行不再变成第 0 章；曲径「出口」真的退出；书签记到段落；存储页列出正文占用；浅色主题的原生控件跟着变白。',
-    groups: [
-      { name: '阅读', items: [
-        '「近 12 周阅读」以今天收尾：本周从周一到今天的格子都在图上，今天读多久一眼可见；下面的「共 N 分钟」与格子里显示的是同一段时间',
-        '整张热力图只占一个 Tab 落点：方向键上下换天、左右换周，回车看当日明细，鼠标点击照旧',
-        '阅读器打开时全局底部导航让位，阅读底栏整条落在视口内（此前两者重叠，点「下一章」会点到导航）',
-        '以书名行开头的书不再多出一个只有几个字的「第 0 章」：标题里的 Markdown 井号先剥掉再认，打开直接落在第 1 章',
-        '位置书签记住到段落：点回去落在当初停下的那一段，而不是章首',
-        '浅色主题下滚动条与原生控件跟着变白（此前仍是深色）',
-      ]},
-      { name: '检索', items: [
-        '曲径检索按命令名搜得到（例如 across.open 就是「跨书搜索」），按作者也能找到书',
-        '检索框空着时，书目按最近阅读排，先出现的是上次在读的那几本',
-      ]},
-      { name: '安全', items: [
-        '终端只读档拦下直读直写时，提示里直接给能照抄的替代写法：读用 lsRead / BF.tools.lsRead，改设置用 cfg.set，写整条键用 BF.tools.lsWrite（需提权）',
-        '只读档逐条枚举键名时，装着密钥的那几条键名不再列出来（与「键清单」同一口径）',
-      ]},
-      { name: '数据', items: [
-        '读存储时偶发一次失败，不再等于这张表永远不许写：下一次写入前会先重试读取，读得通就照常落盘；一直读不通时仍然拒写并保住旧数据',
-        '存储页明细多一行「书籍正文（IndexedDB）」：正文原来不在这里列，两本书只显示 9.8 KB',
-        '自动备份默认关闭；总览、环境、设置摘要三处按「开关状态」和「有没有快照」两件事分别说，不再互相打架',
-      ]},
-      { name: '界面', items: [
-        '设置总览的摘要只说中文：外观「深色」、字体「衬线」、编码「自动」、服务商显示名字（此前直接把 dark / serif / auto 这类内部值贴了出来）',
-        '设置里的下拉统一 168px 宽：不再一行 82px、一行 326px；长值省略号，悬停看全文，展开面板按内容撑开',
-        '曲径右上「出口」一步回到旧界面，想改设置走旁边的「设置」；两个按钮都补了读屏名称',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-05',
-    note: '备份导入按字段把关；导出与取消都有终态；书架进度只看一处真源；目录、Esc、翻页模式各按名字兑现；朗读设置按所选引擎收行；书架排序重排并记住；问书按相关性取材；长段分页切开；转发器认端口。',
-    groups: [
-      { name: '安全', items: [
-        '导入备份先按记录类型校验字段：位置类整数、文本长度、编号格式；不合格的单条跳过并说明「有 N 条记录形状不对」，其余照常恢复',
-        '书签 / 划线的章号与偏移在渲染前做整数校验，非数字进不了跳转属性',
-        '备份读不出内容（没解析成对象、缺数据段）时在清空之前就拒绝，当前数据一条不动',
-        '终端只读档的静态检查名单补齐：动态建 img / iframe、insertAdjacentHTML、srcdoc、document.write、新建 Worker、importScripts',
-        '只读档的说明改成实话：静态检查只挡名单里的写法，别运行来源不明的脚本',
-      ]},
-      { name: '数据', items: [
-        '自动备份没有文件系统存储可写时，全库快照超过 256K 字符就不再内联，只说一句「体积过大，本次已跳过」并给「改用导出备份」',
-        '导出 TXT 每章标题只出现一次（正文本身以标题开头，导出不再重复拼一遍）',
-        '取消保存对话框给一句「已取消保存」；「正在导出 / 正在打包」这类过程话不再留在通知历史',
-        '打包导出与批量导出按真实保存结果报「已导出」，被取消时不再报成功',
-        '设置只改一项时，落盘前先把完整字段补齐：不会因为启动顺序把其余设置压成一两个键',
-      ]},
-      { name: '阅读', items: [
-        '书架进度只读阅读位置记录这一处：没打开过的书是「未读」，卡面百分比与章内位置同一口径',
-        '顶栏「目录」按钮固定开目录栏；已经在目录栏时再点收起',
-        '设置里改「阅读模式」立即重排，不用重开这本书（滚动 ↔ 分页两个方向都算）',
-        '下拉档位只接受名单内的值：写了不存在的档位保持原值并说明一句',
-        '书签与划线点整行就落在原文位置，不再只切章停在章首',
-        '查找框焦点跑到正文上之后 Esc 仍能关闭；一次按键只关最上面那一层',
-        '章内查找计数改成「6 处」/「1 / 6」，触顶写「5000+（不完整）」',
-        '选中文字复制按真实结果回执：剪贴板被拒时说「复制失败」并附原因',
-        '书架有书之后首启引导自动收起（设置里可「再看一次引导」）',
-        '书架排序整成五项：最近阅读 / 进度（高到低）/ 书名 / 导入时间 / 字数（多到少）；进度按卡面那个百分比排，排序选择下次打开还在',
-        '分页模式遇到比一页还长的段落按页切开：翻页、页码与本章进度重新算得动（不切开时一章就是一页，只能看见开头那一屏）；续页不重新起段',
-      ]},
-      { name: '朗读', items: [
-        '设置里选了哪一档引擎，就只出现那一档的行：用 MiMo 时不再看到 Edge 的音色与 Token，收起的档给一条「切过去」',
-        '策略是「浏览器语音」时，在线缓存与在线体检一并收起（那一档用不到）',
-        '在线档统一叫「浏览器语音」：下拉、朗读条、失败提示同一说法（原「离线」）',
-        '朗读失败提示按当前档位给根因与出口，「去设置填 MiMo Key」「去设置换音色」点下去真的落到那一行输入框',
-        '换引擎策略后语音那一屏立刻重画：不管从设置下拉、提示按钮还是命令行改，行集都跟着变',
-        '朗读缓存按节列清单：缓存里哪条属于哪本书哪一节、出自哪一档哪一音色都记着；重分章或换切句方式后，那一节不再用到的旧条目自动压掉（只压自己这一节、只压同一音色）',
-        '命中缓存的句子照样逐词跟随：词边界与音频存在一起，不必为了下划线再向服务端要一次',
-      ]},
-      { name: 'AI', items: [
-        '问书取材改成按相关性挑章节：问题里的常见字不再压得住稀有的专名与术语，同一批问法从四问命中一章变成四问全中',
-        '问书的分块索引留一份在本地：刷新页面或另开一个标签页后，同一本书再问不用把几百章重读一遍（实测一次检索 23ms 降到 1ms）；隐私模式开启时不留',
-        '本机转发器（免安装版）认端口了：端点写明端口（如 http://127.0.0.1:8899/v1）以前会被一律拒成 403，非白名单的主机照旧拒',
-        '屏幕常亮申请被浏览器按常规拒绝时不再写进错误日志（拿不到锁只是不锁屏，朗读照常）',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-04',
-    note: '存储写失败不再假报成功；空间不足时按阶梯腾退再存一次；书架可见三态与进度环；朗读栏补剩余时间；导入导出更稳；隐私默认收紧。',
-    groups: [
-      { name: '阅读', items: [
-        '书架书卡显示未读 / 在读 / 读完三态，封面右下角一条进度环（按字数加权，算进章内位置）',
-        '目录里每章一条细进度条：已读章满条、当前章按读到哪，未读不画',
-        '设置里新增「阅读标尺」（跟随鼠标的横线）与「英文断词」，都默认关',
-        'AI 服务加总开关：停用后不再发出任何 AI 请求',
-      ]},
-      { name: '数据', items: [
-        '存储空间不足时，书签 / 划线 / 生词 / 便签只提示一条「未能保存」，不再误报「已添加」',
-        '便签的「已保存」标记按真实写入结果走，没存上会明说',
-        '关键数据写不进去时按「朗读缓存 → AI 摘要 → 运行日志 → 旧隔离副本 → 最旧自动备份」逐档腾退并立刻重存，提示写明腾了什么',
-        '腾退只针对空间真不够的失败：其它原因不会顺手删掉你的缓存和备份',
-        '批量导出 ZIP 时同名书籍自动加序号，完成提示说明改了几本',
-        '网址导入改边下边看：超过 32MB 立即切断连接，不再整段吃进内存',
-        '标注编号补了随机段：两个窗口同一瞬间各留一条，也不会相撞丢一条',
-        '导入分批落盘：某一批失败会自动改用备用存储层，报告写清「已存 N 章、失败 M 章」',
-        '彻底删除一本书时，分批存进文件系统的那部分正文一起清干净，不再留下读不到的残留',
-      ]},
-      { name: '听读', items: [
-        '朗读跟读补逐词下划线，与整句底色同时在场；播放状态在朗读栏一处可见',
-        '念错音的字词可逐条加「同音字替读」，只影响朗读、不改正文；清空前会确认',
-        '数字读法按中文口语处理（年份、百分比、整数），不再逐位念',
-        '提前合成前后两句，切章与暂停不再空等；播放中换引擎会接着读',
-        '在线语音体检只在真用过在线语音之后自动做一次，十分钟内最多一次；设置里可随时「测一次」并复制诊断',
-        '体检失败会说明是线路、标识、算法还是网络策略，并给出下一步（能自动处理的说「已…」）',
-        '朗读栏在已用时间旁显示「约剩 N 分」：按剩余字数与本次实测朗读速度估，只给约值',
-        '在线朗读可选「按服务端时间轴高亮」：开启后逐词下划线跟随服务端回的词边界，服务端不回就保持整句底色',
-        '同音字替读按词条长短依次生效：加了「单」再加「单于」，长词不会再被短词吃掉',
-      ]},
-      { name: 'AI', items: [
-        '问书检索按当前进度限定可引用范围，并把「已读 / 未读」标在每段上下文上，模型拿不到未读部分',
-        '检索改成本地分块索引：同一本书第二次提问不再重读全书',
-        '回答后显示本次与会话的约成本（表外模型按估档并标注）',
-        '「检索上下文段数」现在真决定问书时检索几章（以前固定三章，改它没反应）',
-        '边答边计成本：逐字回答也能报出约成本；不回报用量的服务商仍不显示，不编数字',
-      ]},
-      { name: '隐私', items: [
-        '外部图片默认不自动加载，点占位才发请求；「设置 → 隐私与日志」可改为直接加载',
-        '页面拒绝插件、内嵌框架、改基址、表单外发这四类通道',
-        '外链新开页面时不再把本页地址交给对方',
-        '线程与压缩通道不再被页面策略误挡（大书分章走后台线程，速度明显回升）',
-      ]},
-    ],
-  },
-  {
-    ver: 'V0.0.1-alpha', date: '2026-11-01',
-    note: '本版本功能一览。',
-    groups: [
-      { name: '阅读', items: [
-        '两种阅读形态：经典 / 微读（微信读书风格）；滚动与翻页双引擎，支持手势与快捷键翻页；章末浮现「下一章」入口，朗读时自动续下一章',
-        '分章方式：自动分章 / 按字数 / 正则自定义；手动重新分章后可 Ctrl+Z 撤销',
-        '进度自动保存，字号每本书独立记忆，窗口缩放后位置不跑偏',
-        '章内查找（Ctrl+F）、自动滚动、读完检测与本书回顾卡',
-        '书内搜全书命中上限 200 条：达到就停下并说明「实际可能更多」，返回条数、界面渲染与提示语同一份数',
-        '扉页、书名页这类没有正文的章：打开时自动跳到下一章，并把原因说出来',
-      ]},
-      { name: '标注与笔记', items: [
-        '四色划线 + 波浪线 + 底色 + 笔记型标注；标注精确锚定到文字，重新分章后自动找回位置',
-        '书签、生词本；标注可跨书聚合查看，按标签过滤、按书或按时间排序',
-        '导出 Markdown / CSV / W3C / Obsidian 格式，W3C 格式可重新导入',
-      ]},
-      { name: '听读', items: [
-        'Edge / MiMo / 谷歌翻译 / 浏览器四种朗读引擎自动择优，一种不可用自动换下一种；逐句、逐词高亮跟读',
-        '断点续播、自动下一章、定时停止、角色朗读、防息屏与系统播控',
-        '朗读起点跟随当前阅读位置，从看到的地方读起',
-        '逐句 / 逐词高亮各一个开关；窄屏下已播时间与倍速读数默认保留，可在「设置 → 语音」改成收起',
-        '「停止」真的会掐掉在放的音源，单击段落的试听也一样被打断；预合成的句子只留最近 8 句（按最久没用到先淘汰）',
-      ]},
-      { name: 'AI 与脚本', items: [
-        'AI 研读中心：问书、章节 / 全书摘要、角色档案、情感曲线、随堂小测、跨书推荐、段落解析；回答附引文，可点击回到原文出处',
-        'AI 功能需在「设置 → AI 服务」填入自己的 API 密钥；支持多家服务商，失败自动换下一家（可在询问时拒绝，或在设置里关掉）',
-        '暂停按服务商分别计：一家连错只暂停那一家，其它家照常可用，不会被一起锁住',
-        'AI 配置可存成命名预设，应用 / 另存 / 删除；勾选「含密钥」才会把凭证写进预设，备份与导出各条路径一律剥掉密钥',
-        'DSL 终端可运行你自己的 JavaScript 脚本批量操作阅读器；权限分四档，脚本不会拥有超过你的权限',
-      ]},
-      { name: '外观', items: [
-        '七档外观：浅色 / 深色 / 纯黑 / 系统 + 三张色板（墨绿 / 高级灰 / 夜航）；强调色四支；亮度与暖光微调',
-        '十六道界面口味开关（设置 → 界面口味）：顶栏强调细线、首页海报级、表头眉标化、真键帽等，一条一个开关，关掉即回到原样',
-        '配色均达到 WCAG AA 对比度标准；四套场景预设：沉浸阅读 / 深夜护眼 / 纸感浅色 / 紧凑速读',
-      ]},
-      { name: '数据', items: [
-        '导入 TXT / EPUB / PDF / MOBI / DOCX / ODT / HTML / FB2 / Markdown / CBZ / RTF：本地文件、剪贴板、网址三条通道，编码自动识别；EPUB 提取目录，DOCX 按标题样式、ODT 按 text:h 标题、HTML 按 h1–h3、FB2 按 section、Markdown 按 # 标题各自分章，PDF 与 MOBI 抽取正文，CBZ 逐图成页（图片书，阅读器按页翻）；书架支持搜索、排序、置顶、收藏、标签，书卡上的快捷按钮可自选（最多三枚）',
-        '本地单个文件上限 64MB：超过就明说并跳过，不再让整页冻住',
-        '导入过程分阶段报进度：解码或容器解析 → 分章 → 逐章写入，单本大书也不再全程停在 0%',
-        '书架记录读坏时不静默丢书：原文留副本、该项重置，并在「数据」页给出「从正文库恢复书架」。恢复出的书名取自各自第一章，字数无从还原的标「字数未知」',
-        '不属于任何书的残留正文不大批自动删：量级过大时先在「数据」页列出段数与目录组数，人确认后才清理',
-        '损坏隔离区（数据页）：被读坏的键逐条给出大小与进入时间，可整区导出（导出前剥掉密钥类字段，文件仍可能含敏感内容，别外发）或逐条清除',
-        '密钥输入框默认打码，只露尾四位；要看原文先确认一次，也可在设置里改成直接显示（10 秒后自动打码）或永不显示；旁边一枚按钮负责复制、一枚负责清除',
-        '数字类设置越界会被夹回可用范围并就地说明，不让界面显示一个数、实际生效另一个数',
-        '备份：手动（可加密）、自动、本地快照；导入时校验完整性，损坏即拒',
-        '删书先进回收站，随时可恢复；全部数据可导出为一个 JSON 文件',
-      ]},
-      { name: '交互', items: [
-        '危险操作先确认，并列出将受影响的具体数据量；撤销全局 Ctrl+Z 可用',
-        '撤销按书归属：要撤的操作属于另一本书时先说清是哪本，不含糊地改掉看不见的书',
-        '同一条通知连发自动合并成「×N」，历史与未读照条记；清空通知历史可撤销',
-        'Esc 一次只关最上面一层浮层；快捷键可在「设置 → 快捷键自定义」重绑',
-        '设置页三种布局可选：概览下钻（默认）/ 分组平铺 / 原平铺；搜索既能定位分区也会逐条筛设置项',
-        '通知中心、番茄钟专注、白噪音、多标签页数据同步',
-        '「设置 → 隐私与日志」两个开关各管一件事：「记录普通日志」决定 info 级要不要入缓冲，「控制台输出」（默认关）决定要不要往 DevTools 刷日志',
-        '通知中心按级别分档可筛（全部 / 未读 / 提醒 / 故障），未读由「上次看过」算，标已读是一个显式动作；另有「免打扰」只收卡片不吞历史，故障级始终弹',
-      ]},
-    ],
-  },
-];
-BF.settingsUI.updateLogBlock = function () {
-  const books = BF.store.lsGetArray(BF.store.K.BOOKS_META, []);
-  const daily = BF.store.lsGet(BF.store.K.DAILY, {});
-  const hls = BF.store.lsGetArray(BF.store.K.HIGHLIGHTS, []);
-  const bms = BF.store.lsGetArray(BF.store.K.BOOKMARKS, []);
-  const vocab = BF.store.lsGetArray(BF.store.K.VOCAB, []);
-  /* 版本号排序：数字段优先，preview/rc 等后缀排后 */
-  const _verKey = function (v) {
-    const m = String(v || '').match(/(\d+)\.(\d+)\.(\d+)/);
-    if (!m) return [0, 0, 0, String(v || '')];
-    return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), String(v || '').replace(m[0], '')];
-  };
-  const log = (BF.settingsUI.UPDATE_LOG || []).slice().sort(function (a, b) {
-    const ka = _verKey(a.ver), kb = _verKey(b.ver);
-    for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return kb[i] - ka[i];
-    return ka[3] < kb[3] ? 1 : (ka[3] > kb[3] ? -1 : 0);
-  });
-  const rows = log.map(function (entry) {
-    /* 快照模式（V2）：groups 域块优先渲染；旧 items 平铺继续兼容，两种可混用。
-       note 是一条域块前的改版说明（只有快照条目带）。 */
-    const li = function (s) { return '<li style="margin-bottom:4px">' + BF.dom.esc(s) + '</li>'; };
-    let body = '';
-    if (entry.note) body += '<div style="font-size:11.5px;color:var(--text-weak);margin:4px 0 6px">' + BF.dom.esc(entry.note) + '</div>';
-    if (entry.groups) {
-      body += entry.groups.map(function (g) {
-        return '<div style="margin-bottom:8px">' +
-          '<div style="font-weight:600;font-size:12px;color:var(--text-dim);margin-bottom:2px">' + BF.dom.esc(g.name) + '</div>' +
-          '<ul style="margin:2px 0 0 18px;padding:0;font-size:12px;line-height:1.7;color:var(--text-dim)">' + (g.items || []).map(li).join('') + '</ul>' +
-        '</div>';
-      }).join('');
-    } else {
-      body += '<ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;color:var(--text-dim)">' + (entry.items || []).map(li).join('') + '</ul>';
+/* ================= 设置面板委托 ================= */
+(function () {
+  /* 热名单提为常量——每次 change 事件新建一份字面量数组是无效开销 */
+  const READER_STYLE_KEYS = new Set(['readerMargin', 'fontSize', 'lineHeight', 'fontFamily', 'noIndent', 'justify', 'warmth', 'readerFilter']);
+  const APPLY_NOW_KEYS = new Set(['fontSize', 'wordSpacing', 'brightness']);
+  const REBUILD_TTS_ROWS = new Set(['paraSpacing', 'ttsPitch', 'ttsVolume']);
+  document.addEventListener('change', function (e) {
+    const t = e.target;
+    const ovEl = t.closest('[data-offline-voice]');
+    if (ovEl) {
+      /* 离线主音色：选了就立刻生效并记住（loadVoices 下次按名字找回；找不到自动回落） */
+      const name = String(ovEl.value || '');
+      const vs = (BF.tts.offline.voices && BF.tts.offline.voices()) || [];
+      const v = vs.find(function (x) { return x.name === name; }) || null;
+      if (v) { try { BF.tts.offline.setVoice(v); } catch (er) {} BF.settings.set('ttsOfflineVoice', name); }
+      return;
     }
-    return '<div class="u-mb-12" >' +
-      '<div style="font-weight:600;color:var(--accent-ink);font-size:13px">' + BF.dom.esc(entry.ver) +
-        (entry.date ? ' <span style="color:var(--text-weak);font-weight:400;font-size:11px">' + BF.dom.esc(entry.date) + '</span>' : '') +
-      '</div>' +
-      body +
-    '</div>';
-  }).join('');
-  /* 数据现状并入最新版本条目下 */
-  const snap = BF.dom.esc('数据现状：书籍 ' + books.length + ' 本 / 划线 ' + hls.length + ' / 书签 ' + bms.length + ' / 生词 ' + vocab.length + ' / 阅读 ' + Object.keys(daily).length + ' 天');
-  return rows + '<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;font-size:11px;color:var(--text-weak)">' + snap + '</div>';
-};
+    /* 存储分配（A）：按类别写 storageAlloc / mirrorKeys 对象表，不碰承重键主存。 */
+    const allocEl = t.closest('[data-alloc]');
+    if (allocEl) {
+      const cat = allocEl.dataset.alloc, val = String(t.value || '');
+      const tbl = BF.store.allocOf ? (function () { try { return BF.settings.get('storageAlloc') || {}; } catch (e) { return {}; } })() : {};
+      const next = Object.assign({}, tbl); next[cat] = val;
+      BF.settings.set('storageAlloc', next);
+      const eff = BF.store.allocOf ? BF.store.allocOf(cat) : val;
+      BF.noti.info('存储落点已改：' + (val === 'auto' ? '回到默认' : val) + '（当前生效 ' + eff + '），新写入落新区；旧书仍可读' + (val === eff ? '' : '；该环境不支持所选后端，已按现状生效'));
+      return;
+    }
+    const mirEl = t.closest('[data-mirror]');
+    if (mirEl) {
+      const cat = mirEl.dataset.mirror, on = String(t.value) === 'true';
+      let mk = {}; try { mk = BF.settings.get('mirrorKeys') || {}; } catch (e) { mk = {}; }
+      const next = Object.assign({}, mk); next[cat] = on;
+      BF.settings.set('mirrorKeys', next);
+      BF.noti.info((on ? '已为' : '已取消') + '这一类的 IndexedDB 镜像（本地存储主存不变）');
+      return;
+    }
+    /* 滚动条三态（S2）：一个选择映射回两个既有键，避免两个语义交叉的开关。
+       always=两者皆关（滚动条全显）/ reading=仅阅读页隐藏(showScrollbarReadingOnly=true)
+       / hidden=全站隐藏(hideScrollbar=true)。旧键保留，DSL 与旧存档继续可读。 */
+    const sbEl = t.closest('[data-sb-mode]');
+    if (sbEl) {
+      const m = sbEl.value;
+      BF.settings.patch({
+        showScrollbarReadingOnly: m === 'reading',
+        hideScrollbar: m === 'hidden'
+      });
+      try { BF.theme.apply(); } catch (e) {}
+      return;
+    }
+    const setEl = t.closest('[data-set]');
+    if (setEl) {
+      const name = setEl.dataset.set;
+      let v = t.value;
+      if (v === 'true') v = true;
+      else if (v === 'false') v = false;
+      BF.settings.set(name, v);
+      /* 桌面通知：开启时补授权链（未授权则请求） */
+      if (name === 'desktopNoti' && v === true && 'Notification' in window && Notification.permission === 'default') {
+        try { Notification.requestPermission(); } catch (e) {}
+      }
+      /* 设置页布局切换：改完立即按新模式重渲染面板（概览/分组/平铺）。 */
+      if (name === 'settingsLayout' && BF.sheet && BF.sheet.isOpen && BF.sheet.isOpen('settings')) {
+        try { BF.settingsUI.render(); } catch (e) {}
+      }
+      /* 面板里改一个值不做整屏转场（整屏淡出再淡入形同重载）；
+         换肤动效只留给顶栏 / DSL 这类显式「换一套」的动作。 */
+      if (name === 'appearance' || name === 'accent') BF.theme.apply();
+      /* readerMode 的生效不在这里：统一由 BF.reader.reconcilePageMode 挂在
+         SETTINGS 总线上处理，面板这条路径不重复实现一遍。 */
+      /* 换引擎策略：停播 + 作废在途合成 + 重建这一屏的行集（都走同一个出口）。
+         不这么做的话，旧引擎那条请求照样会回来并接着播，用户听到的是
+         两种音色夹着播，而界面上引擎已经换了 —— 看起来就是「切档没生效」。 */
+      if (name === 'ttsEngine') BF.tts.applyEnginePolicy();
+      if (READER_STYLE_KEYS.has(name) && BF.appState.currentPage === 'reader') {
+        BF.reader.applyStyles();
+      }
+      /* 互斥规则可能就地改写另一侧的值（选暖色→退出色板 / 切色板→暖色复位）。
+         只把被改写的下拉框就地校正到当前值，不重渲染分区——
+         重建会换掉用户正对着的控件节点。 */
+      if (name === 'appearance' || name === 'warmth' || name === 'readerFilter') {
+        try { BF.settingsUI.syncValues(['appearance', 'warmth', 'readerFilter']); } catch (e) {}
+      }
+      /* 背景氛围的真实运行态（见 appearance 分区的 ambRow）：
+         改了 bgAnim 或 reduceMotion 都要就地刷新这一行。
+         不整面板重渲染 —— 那会丢掉滚动位置，用户在外观区改个背景氛围
+         就被弹回分区顶部，比这行状态不刷新更糟。 */
+      if (name === 'bgAnim' || name === 'reduceMotion') BF.settingsUI.refreshAmbRow();
+      /* invalidateCache 接线到真实失效路径：
+         sanitize 缓存驻留正文净化片段（≤200 条），
+         隐私模式开启后不应继续驻留内存 ——
+         缓存除双上限淘汰外，还要随隐私开关立即失效。 */
+      /* 清洗结果按原文缓存，而 sanitize 的输出取决于这两个开关：改完不作废就会出现
+         「刚关掉外部图片，旧渲染还在照发请求」这种名实不符。privacyMode 沿用原口径（开时才变严）。 */
+      if ((name === 'privacyMode' && v === true) || name === 'remoteImg') {
+        try { BF.dom.invalidateCache(); } catch (e) {}
+      }
+      return;
+    }
+    const numEl = t.closest('[data-set-num]');
+    if (numEl) {
+      const name = numEl.dataset.setNum;
+      /* 字间距滑块 step=0.5，但 parseInt("0.5")=0、parseInt("1.5")=1，
+         拖动到 0.5 时 UI 与生效值不一致；含小数点的值走 parseFloat */
+      let _v = /\./.test(String(t.value)) ? (parseFloat(t.value) || 0) : (parseInt(t.value, 10) || 0);
+      /* 先夹到 NUM_RANGES 端点再落盘：越界值不写进存储，界面显示与实际生效始终一致 */
+      _v = BF.settingsUI.clampNum(name, _v, numEl);
+      BF.settings.set(name, _v);
+      if (APPLY_NOW_KEYS.has(name) && BF.appState.currentPage === 'reader') BF.reader.applyStyles();
+      return;
+    }
+    const stepEl = t.closest('[data-set-step]');
+    if (stepEl) {
+      const name = stepEl.dataset.setStep;
+      let _v = BF.settingsUI.clampNum(name, parseFloat(t.value) || 0, stepEl);
+      BF.settings.set(name, _v);
+      if (REBUILD_TTS_ROWS.has(name)) {
+        if (name === 'paraSpacing' && BF.appState.currentPage === 'reader') BF.reader.applyStyles();
+      }
+      return;
+    }
+    const txtEl = t.closest('[data-set-text]');
+    if (txtEl) {
+      const _k = txtEl.dataset.setText;
+      /* 打码态下把框清空＝放弃这次修改，不等于删密钥：值本来就不在框里，
+         清空只是抹掉刚粘的半截。显式删除走「清除」按钮。 */
+      if (_isSecretKey(_k) && txtEl.getAttribute('data-secret-masked') === '1' && t.value === '') {
+        _maskSecretInput(txtEl, _k);
+        _secretSay(_k, '', false);
+        return;
+      }
+      BF.settings.set(_k, t.value);
+      /* 手选标记：模型框动过 → 尊重用户；换服务商 → 恢复 auto，并解锁旧模型。 */
+      if (_k === 'aiModel') BF.settings.set('aiModelPicked', true);
+      if (_k === 'aiProvider') {
+        BF.settings.set('aiModelPicked', false);
+        try { if (BF.ai && BF.ai.smart && BF.ai.smart.unlock) BF.ai.smart.unlock('aiModel'); } catch (e) {}
+      }
+      /* 用户一旦自己动过转发地址（包括清空），就关掉自动接入标记：
+         下次启动器启动不再自动回填，尊重用户的选择。 */
+      if (_k === 'aiProxyBase') BF.settings.set('aiProxyAuto', 'off');
+      /* 存完立刻收回框里的明文 —— 打码的意义就是稳态下 DOM 里没有原文。 */
+      if (_isSecretKey(_k)) {
+        _secretSay(_k, '已保存；点「显示」可看一眼原文', false);
+        _maskSecretInput(txtEl, _k);
+      }
+      /* smart.override 接线：「用户
+         手选模型即锁定（BF.ai.smart.override）」
+         必须由 aiModel 输入框变更触发，否则 route 的 override
+         分支永不触发。route key 与
+         BF.ai.smart.route('aiModel', …) 调用点
+         同源。 */
+      if (_k === 'aiModel' && BF.ai && BF.ai.smart) {
+        try { BF.ai.smart.override('aiModel', t.value); } catch (e) {}
+      }
+      return;
+    }
+  });
+  document.addEventListener('click', function (e) {
+    const t = e.target;
+    /* T2 强调色色块：写入同一个 accent 键——下方 change/deep 总线会 theme.apply；
+       就地更新四块的 aria-pressed，不重渲染面板（保住滚动位置与自绘下拉状态）。 */
+    const acc = t.closest('[data-accent]');
+    if (acc) {
+      BF.settings.set('accent', acc.getAttribute('data-accent'));
+      const sibs = acc.parentNode.querySelectorAll('[data-accent]');
+      for (let i = 0; i < sibs.length; i++) sibs[i].setAttribute('aria-pressed', sibs[i] === acc ? 'true' : 'false');
+      return;
+    }
+    /* A组口味预设：按 TASTE_PRESETS 批量写 BF.TASTE 的键，就地同步下拉与摘要。 */
+    const preset = t.closest('[data-taste-preset]');
+    if (preset) {
+      const p = BF.settingsUI.TASTE_PRESETS[preset.getAttribute('data-taste-preset')];
+      if (!p) return;
+      const on = new Set(p.ids);
+      const keys = [];
+      (BF.TASTE || []).forEach(function (x) { keys.push(x.key); BF.settings.set(x.key, on.has(x.id)); });
+      try { BF.settingsUI.syncValues(keys); } catch (e) {}
+      const sum = document.getElementById('taste-summary');
+      if (sum) sum.textContent = '展开细调（当前已开启 ' + p.ids.length + ' 项 · 关掉即回到原样，「减少动效」优先于动效类口味）';
+      BF.noti.info('已套用「' + p.name + '」口味预设');
+      return;
+    }
+    if (t.closest('[data-tts-show-cfg]')) {
+      /* 被收起的档给一条切过去的出口：这一枚改的就是「引擎策略」本身，
+         切完行集就来了——比让用户回到第一行去找那个下拉近。 */
+      const e = t.closest('[data-tts-show-cfg]').getAttribute('data-tts-show-cfg');
+      const v = e === 'auto' ? 'auto' : BF.tts.settingOfEng(e);
+      BF.settings.set('ttsEngine', v);
+      BF.noti.info('引擎策略已切到' + (e === 'auto' ? '自动' : (BF.tts.cap(e) || {}).label || e));
+      BF.tts.applyEnginePolicy();
+      return;
+    }
+    if (t.closest('[data-tts-preview]')) { BF.tts.preview(); return; }
+    if (t.closest('[data-secret-eye]')) { _eyeClick(t.closest('[data-secret-eye]').getAttribute('data-secret-eye')); return; }
+    if (t.closest('[data-reveal-once]')) {
+      var _kOnce = t.closest('[data-reveal-once]').getAttribute('data-reveal-once');
+      _secretSay(_kOnce, '', false);
+      _showSecret(_kOnce);
+      return;
+    }
+    if (t.closest('[data-reveal-always]')) {
+      /* 「以后都允许」＝这次显示 + 把策略改成 allow，并就地同步那一项自己的显示。
+         改原生 select 的值再派 change：既有订阅会把自绘触发器一起刷新，不必重建设置面板。 */
+      var _kAlways = t.closest('[data-reveal-always]').getAttribute('data-reveal-always');
+      BF.settings.set('keyReveal', 'allow');
+      var _psel = document.querySelector('[data-set="keyReveal"]');
+      if (_psel) { _psel.value = 'allow'; _psel.dispatchEvent(new Event('change', { bubbles: true })); }
+      _secretSay(_kAlways, '', false);
+      _showSecret(_kAlways);
+      return;
+    }
+    if (t.closest('[data-secret-clear]')) { _clearSecret(t.closest('[data-secret-clear]').getAttribute('data-secret-clear')); return; }
+    if (t.closest('[data-secret-copy]')) {
+      /* 密钥得能拿走，但不该靠「先显示出来再手抄」或「全选输入框」——
+         那两条路都把原文摊在屏幕上。这里从存储取原值直接送剪贴板：
+         界面不显示、日志不留、也不经过输入框可见状态。
+         输入框里有内容就先复制那串（用户可能刚粘上还没失焦落库），否则复制已存的值。 */
+      const btn = t.closest('[data-secret-copy]');
+      const k = btn.getAttribute('data-secret-copy');
+      const out = document.querySelector('[data-copy-out="' + k + '"]');
+      const put = function (txt, bad) {
+        if (out && out.isConnected) { out.textContent = txt; out.style.color = bad ? 'var(--warning-ink)' : 'var(--text-weak)'; }
+        else if (bad) BF.noti.warn('密钥复制失败：' + txt);
+      };
+      const inp = document.querySelector('input[data-set-text="' + k + '"]');
+      const v = (inp && inp.value) || BF.settings.get(k) || '';
+      if (!v) { put('这一项还没填密钥', true); return; }
+      put('复制中…', false);
+      Promise.resolve(BF.copyText(v)).then(function (r) {
+        put(r.ok ? ('已复制 ' + r.n + ' 个字符') : (r.error || '复制失败'), !r.ok);
+      }, function (e) { put(((e && e.message) || String(e)) , true); });
+      return;
+    }
+    if (t.closest('[data-ai-models]')) {
+      /* 拉一次模型目录填进输入框的 datalist：拿到真名单再挑，别让用户凭记忆敲名字。
+         用的是当前服务商 / 端点 / 密钥（先落库再拉，跟校验 Token 同一口径）；只读不送正文。 */
+      const btn = t.closest('[data-ai-models]');
+      const out = document.getElementById('ai-models-out');
+      const dl = document.getElementById('ai-model-list');
+      const put = function (txt, bad) {
+        if (out && out.isConnected) { out.textContent = txt; out.style.color = bad ? 'var(--warning-ink)' : 'var(--text-weak)'; }
+        else if (bad) BF.noti.warn('拉取模型：' + txt);
+        else BF.noti.info('拉取模型：' + txt);
+      };
+      put('拉取中…', false);
+      try { btn.disabled = true; } catch (e) {}
+      Promise.resolve(BF.ai.gateway.listModels()).then(function (r) {
+        try { btn.disabled = false; } catch (e) {}
+        if (!r || !r.ok) { put('失败：' + ((r && r.error) || '未知原因'), true); return; }
+        if (dl) dl.innerHTML = r.models.map(function (m) { return '<option value="' + BF.dom.escAttr(m) + '"></option>'; }).join('');
+        var _bi = r.builtinModel ? '；纸鸢内置免费档已置顶，留空即用它' : '';
+        put('已拉取 ' + r.models.length + ' 个模型：点模型框选，或接着手打' + _bi, false);
+      }, function (e) {
+        try { btn.disabled = false; } catch (er) {}
+        put('失败：' + ((e && e.message) || e), true);
+      });
+      return;
+    }
+    if (t.closest('[data-offline-try]')) {
+      /* 试听=重读一次本机语音表再念固定短句：列表异步加载时用户按它会当场刷新 */
+      try { BF.tts.offline.loadVoices(); } catch (e) {}
+      try { BF.tts.offline.tryVoice(); } catch (e) { BF.err.report('tts.tryOffline', e); }
+      return;
+    }
+    if (t.closest('[data-tts-probe]')) {
+      /* 显式才联网：Edge 发一次可达性请求，MiMo 发一次真合成（用当前密钥）。
+         结果只进内存态 + 这一行文字，并同步顶栏三态灯。 */
+      const st = document.getElementById('tts-probe-state');
+      if (st) st.textContent = '探测中…';
+      ['edge', 'mimo', 'offline'].forEach(function (eng) {
+        BF.tts.stab.probe(eng, true).then(function () {
+          if (st) st.textContent = BF.tts.stab.lampText();
+        });
+      });
+      return;
+    }
+    if (t.closest('[data-tts-health-probe]') || t.closest('[data-tts-health-copy]')) {
+      const h = BF.tts.health;
+      const outEl = document.querySelector('[data-tts-health-text]');
+      const put = function (s) { if (outEl && outEl.isConnected) outEl.textContent = s; };
+      if (t.closest('[data-tts-health-copy]')) {
+        const s = h.status();
+        BF.copyText(s.diag + (s.detail ? ' | ' + s.detail : '')).then(function (r) {
+          BF.noti[r && r.ok ? 'success' : 'warn'](r && r.ok ? '诊断已复制' : '复制失败');
+        });
+        return;
+      }
+      put('检测中…');
+      Promise.resolve(h.run(true)).then(function (code) {
+        const s = h.status();
+        put(s.text + (code === 'OK' && s.latency ? ' · ' + s.latency + 'ms' : '') + (s.detail ? '（' + s.detail + '）' : ''));
+        if (!outEl || !outEl.isConnected) BF.noti.info('在线语音：' + s.text);
+      });
+      return;
+    }
+    if (t.closest('[data-pron-add]')) {
+      const syncCount = function () {
+        const el = document.querySelector('[data-pron-count]');
+        if (el && el.isConnected) el.textContent = BF.tts.pron.count() + ' 条';
+      };
+      syncCount();
+      BF.modal.prompt('加纠正', '格式：词=替读。用同音字纠读法，例：单=蝉（单于）；离开=离开不纠就不填', {}).then(function (v) {
+        const s = String(v || '').trim();
+        if (!s) return;
+        const eq = s.indexOf('=');
+        if (eq < 1) { BF.noti.warn('没看懂这条：要写成「词=替读」'); return; }
+        BF.tts.pron.set(s.slice(0, eq).trim(), s.slice(eq + 1).trim());
+        BF.noti.success('已记住这条读法');
+        syncCount();
+      });
+      return;
+    }
+    if (t.closest('[data-pron-clear]')) {
+      BF.ask.confirm({ title: '清空纠正', body: '把全部读法纠正恢复为默认。正文不受影响。', confirmText: '清空', danger: 2, op: 'tts.pronClear', facts: {} }).then(function (ok) {
+        if (!ok) return;
+        const m = BF.tts.pron.list();
+        for (const w in m) BF.tts.pron.set(w, '');
+        const el = document.querySelector('[data-pron-count]');
+        if (el && el.isConnected) el.textContent = '0 条';
+        BF.noti.info('读法纠正已全部还原');
+      });
+      return;
+    }
+    if (t.closest('[data-edge-token-probe]')) {
+      /* 令牌轮换后「填完到底通不通」不该靠猜：这里就地走一次和朗读同构造的握手。
+         先落库再测——校验的必须是输入框里这串，不是上一次存的那串。
+         结果写回这一行；面板若在这期间被重建（settings.set 会标脏），改走通知，不丢结果。 */
+      const out = document.getElementById('edge-token-probe-out');
+      const put = function (txt, bad) {
+        if (out && out.isConnected) { out.textContent = txt; out.style.color = bad ? 'var(--warning-ink)' : 'var(--text-weak)'; }
+        else if (bad) BF.noti.warn('Edge Token 校验：' + txt);
+        else BF.noti.info('Edge Token 校验：' + txt);
+      };
+      const inp = document.getElementById('set-edgeToken');
+      if (inp) {
+        const v = String(inp.value || '').trim();
+        if (v !== (BF.settings.get('edgeToken') || '')) BF.settings.set('edgeToken', v);
+      }
+      put('握手测试中…', false);
+      const _t0 = Date.now();
+      Promise.resolve(BF.tts.edge.probeConnect()).then(function (r) {
+        if (r && r.ok) put('可用：握手成功（' + (Date.now() - _t0) + ' ms）', false);
+        else put('被拒：' + ((r && r.reason) || '未知原因') + '（Token / 网络 / 地区都可能；换网络再测一次即可分开）', true);
+      }, function (e) { put('测试失败：' + ((e && e.message) || e), true); });
+      return;
+    }
+    if (t.closest('[data-backup-now]')) { if (BF.base) BF.base.action('backup'); return; }
+    if (t.closest('[data-export-backup]')) { BF.bk.exportWithAsk(); return; }
+    if (t.closest('[data-import-backup]')) { const fi = document.getElementById('backup-input'); if (fi) fi.click(); return; }
+    if (t.closest('[data-reset-all]')) { BF.bk.resetAll(); return; }
+    if (t.closest('[data-clear-cache]')) { if (BF.base) BF.base.action('cache'); return; }
+    /* 存储分配：立即迁移此区（懒迁移，读旧写新，不删旧）。 */
+    const migEl = t.closest('[data-alloc-migrate]');
+    if (migEl) {
+      const cat = migEl.dataset.allocMigrate;
+      if (!BF.store || !BF.store.migrateCategory) return;
+      const btn = migEl; const old = btn.textContent; btn.textContent = '迁移中…'; btn.disabled = true;
+      Promise.resolve(BF.store.migrateCategory(cat)).then(function (r) {
+        btn.textContent = old; btn.disabled = false;
+        if (!r) return;
+        if (r.skipped) BF.noti.info('这一类无需迁移或当前环境不支持双区');
+        else BF.noti.success('已迁移 ' + r.moved + ' 项' + (r.failed ? '，失败 ' + r.failed + ' 项（详见日志）' : ''));
+      }, function (e) { btn.textContent = old; btn.disabled = false; BF.noti.error('迁移失败：' + ((e && e.message) || e)); });
+      return;
+    }
+    /* P3/Agent：让助手规划最优存储方案 → 生成方案并直接弹授权窗让用户逐项勾选。 */
+    if (t.closest('[data-sp-plan]')) {
+      if (!BF.store || !BF.store.planStorage) return;
+      try { BF.ai.showStoragePlan(); } catch (e) { BF.noti.error('规划失败：' + ((e && e.message) || e)); }
+      return;
+    }
+    /* 选择根目录句柄（须在用户手势里调用）。 */
+    if (t.closest('[data-root-pick]')) {
+      if (!BF.fsync || !BF.fsync.bindRootHandle) return;
+      Promise.resolve(BF.fsync.bindRootHandle()).then(function (r) {
+        if (!r) return;
+        if (r.ok) { BF.noti.success(r.msg); try { if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render(); } catch (e) {} }
+        else if (r.reason !== 'cancelled') BF.noti.info(r.msg);
+      });
+      return;
+    }
+    if (t.closest('[data-root-clear]')) {
+      if (!BF.fsync || !BF.fsync.clearRootHandle) return;
+      Promise.resolve(BF.fsync.clearRootHandle()).then(function () {
+        BF.noti.info('已恢复内置存储位置（旧数据未搬迁）');
+        try { if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render(); } catch (e) {}
+      });
+      return;
+    }
+    /* 这两枚是入口按钮（名字就是面板本身）→ 再点一次收起。
+       面板层互斥，所以面板里那颗「打开基地 / 打开运维台」不冲突：
+       它所在的 panel 正开着时，基地 / 运维台必然没开，切换等价于打开。
+       基地 / 运维台是两块独立的运维面板，直接走各自的 toggle，不经转发器。
+       toggle() 不带栏位：回到上次停留的那一栏。
+       「设置·数据」里的旧名按钮照原样保留 —— 多处报错文案写着「见运维台」，
+       那两个名字必须有落点。 */
+    if (t.closest('[data-open-base]')) { if (BF.base) BF.base.toggle(); return; }
+    if (t.closest('[data-open-diag]')) { if (BF.diag) BF.diag.toggle(); return; }
+    if (t.closest('[data-open-help]')) { if (BF.help) BF.help.toggle(); return; }
+    if (t.closest('[data-onboard-reset]')) { try { BF.store.lsSet(BF.store.K.ONBOARDED, 0); BF.app.maybeOnboard(true); BF.noti.success('已重新显示首启引导'); } catch (e) { BF.err.report('onboard.reset', e); } return; }
+    if (t.closest('[data-edit-prompts]')) { if (BF.ai.promptEditor) BF.ai.promptEditor.open(); return; }
+    /* 可达性探测与本机转发脚本导出。探测＝从本页发 OPTIONS 预检，与真请求同一条
+       判据，不带凭据也不送正文；探测结果只进内存 + 这一行文字，不落存储。 */
+    if (t.closest('[data-net-probe]')) {
+      const st = document.getElementById('ai-net-state');
+      if (st) st.textContent = '探测中…';
+      BF.net.probeAll().then(function (txt) {
+        if (st) st.textContent = txt;
+        BF.noti.info('服务商可达性：' + txt + (BF.net.hasProxy() ? '' : '（不可直连的那几家需先导出并启动本机转发）'));
+      });
+      return;
+    }
+    if (t.closest('[data-net-export]')) {
+      BF.exportBlob('zhiyuan-proxy.mjs', BF.ai.proxySource(), { mime: 'text/plain;charset=utf-8' });
+      /* 两个文件同时下会被浏览器拦第二个，隔一拍再发；bat 里用相对路径，放哪儿都能双击起 */
+      BF.timers.timeout(function () { BF.exportBlob('启动本机转发.bat', BF.ai.proxyBat(), { mime: 'application/octet-stream' }); }, 700);
+      BF.noti.info('已导出 zhiyuan-proxy.mjs + 启动本机转发.bat：放到同一目录，双击 bat 即启动（需本机有 Node）');
+      return;
+    }
+    if (t.closest('[data-net-export-ps]')) {
+      BF.exportBlob('zhiyuan-proxy.ps1', BF.ai.proxyPs1(), { mime: 'text/plain;charset=utf-8' });
+      BF.timers.timeout(function () { BF.exportBlob('启动本机转发（免安装）.bat', BF.ai.proxyBatNoNode(), { mime: 'application/octet-stream' }); }, 700);
+      let _h = '';
+      try { _h = new URL(((BF.ai.currentProvider() || {}).id === 'custom' ? BF.settings.get('aiEndpoint') : (BF.ai.currentProvider() || {}).base) || '').host; } catch (e) {}
+      BF.noti.info('已导出 zhiyuan-proxy.ps1 + 启动本机转发（免安装）.bat：放同一目录双击 bat（Windows 自带 PowerShell，不需 Node）' + (_h ? '，只转发到 ' + _h : ''));
+      return;
+    }
+    if (t.closest('[data-pin-manage]')) { BF.settingsUI.openPinManage(); return; }
+    if (t.closest('[data-smart-reset]')) {
+      try { if (BF.ai.smart) BF.ai.smart.unlockAll(); BF.noti.success('已重置自动选择记忆'); } catch (e) { BF.err.report('smart.reset', e); }
+      return;
+    }
+    /* 随书偏好清除入口（设置 → 阅读 →
+       「随书偏好」行按钮）。清当前书全部记忆项，
+       数据层确认后 toast + 面板重渲染。 */
+    if (t.closest('[data-prefs-clear]')) {
+      try {
+        const _bid = BF.appState.currentBookId;
+        if (!_bid) { BF.noti.warn('请先打开一本书'); return; }
+        if (BF.prefs.purgeBook(_bid)) {
+          const meta = BF.store.lsGetArray(BF.store.K.BOOKS_META, []);
+          const b = meta.find(function (x) { return x && x.id === _bid; });
+          BF.noti.success('已清除《' + BF.dom.esc((b && b.title) || '本书') + '》的随书偏好');
+          if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render();
+        } else BF.noti.info('当前书没有随书偏好');
+      } catch (e) { BF.err.report('prefs.clear', e); }
+      return;
+    }
+    if (t.closest('[data-cp-add]')) { if (BF.settingsUI.cpForm) BF.settingsUI.cpForm(''); return; }
+    if (t.closest('[data-cp-edit]')) { const b = t.closest('[data-cp-edit]'); if (BF.settingsUI.cpForm) BF.settingsUI.cpForm(b.getAttribute('data-cp-edit')); return; }
+    if (t.closest('[data-cp-del]')) { const b = t.closest('[data-cp-del]'); if (BF.settingsUI.cpDel) BF.settingsUI.cpDel(b.getAttribute('data-cp-del')); return; }
+    if (t.closest('[data-caps-reset]')) {
+      /* 清当前模型的能力画像缓存：只丢探测结论，下次对话/Agent 自动重探，无数据损失 */
+      try { if (BF.ai.capProbe) BF.ai.capProbe.clear(); } catch (e) {}
+      const el = document.getElementById('ai-caps-state');
+      if (el && BF.settingsUI._capsText) el.textContent = BF.settingsUI._capsText();
+      BF.noti && BF.noti.info('已清除能力画像，下次对话时自动重新探测');
+      return;
+    }
+    if (t.closest('[data-preset-apply]')) { if (BF.settingsUI.applyPreset) BF.settingsUI.applyPreset(); return; }
+    if (t.closest('[data-preset-save]')) { if (BF.settingsUI.savePreset) BF.settingsUI.savePreset(); return; }
+    if (t.closest('[data-preset-del]')) { if (BF.settingsUI.delPreset) BF.settingsUI.delPreset(); return; }
+    if (t.closest('[data-backup-file]')) { BF.bk.importFile(t.closest('[data-backup-file]')); return; }
+  });
+})();
+
+/* ============================================================
+   纸鸢 · diag 域：备份恢复 / 数据自愈 / 运维台
+   ============================================================ */
 

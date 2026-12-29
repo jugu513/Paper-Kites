@@ -1,147 +1,190 @@
-/* ================= 快捷键补充（延至启动时绑定） ================= */
-BF.enh.bindHotkeys = function () {
-  BF.hotkeys.bind('read.zoomIn', '=', function () { BF.enh.zoomBy(1); });
-  /* `+` 键（Shift+=）同义放大。hit 用 e.key 比对，Shift+= 时 e.key='+'，
-     combo 写 shift+plus（parse 把 plus 映射回 '+'；直接写 shift++ 会被 split 拆空）。 */
-  BF.hotkeys.bind('read.zoomIn2', 'shift+plus', function () { BF.enh.zoomBy(1); });
-  BF.hotkeys.bind('read.zoomOut', '-', function () { BF.enh.zoomBy(-1); });
-  /* 撤销常驻入口：Ctrl/⌘+Z——toast 按钮之外再给一条键盘出路。
-     输入框内让位原生文本撤销（hotkeys 对带修饰
-     键组合在输入框内也放行，此处自查焦点，
-     不劫持打字）；栈空时明示。 */
-  const _doUndo = function () {
-    const a = document.activeElement;
-    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
-    if (BF.undo && BF.undo.count()) BF.undo.undo();
-    else BF.noti.info('暂无可撤销操作');
-  };
-  BF.hotkeys.bind('edit.undo', 'ctrl+z', _doUndo);
-  BF.hotkeys.bind('edit.undo.mac', 'meta+z', _doUndo);
-  /* 设置面板常驻快捷键：Ctrl/⌘+, —— 与命令 nav.settings 同源。 */
-  BF.hotkeys.bind('nav.settings', 'ctrl+,', function () { BF.settingsUI.toggle(); });
-  BF.hotkeys.bind('nav.settings.mac', 'meta+,', function () { BF.settingsUI.toggle(); });
-  /* 自动滚动独占 a 键，翻页保持空格：
-     V4 增强层 onKey 也用空格翻页（preventDefault 不阻止事件继续传播），
-     空格若双绑，同一次按键会先翻页、再触发自动滚动 toggle——
-     「按一下空格页面开始自己滚」。 */
-  BF.hotkeys.bind('read.autoscroll', 'a', function () {
-    if (BF.appState.currentPage !== 'reader') return;
-    const on = BF.enh.autoScroll.toggle();
-    BF.noti.info(on ? '自动滚动开启（a 键可停）' : '自动滚动已停止');
-  });
-};
-
-/* ============================================================
-   纸鸢 · 通知系统 + 模态 + 快捷键 + 全局委托 + 启动
-   ============================================================ */
-
-/* 统一撤销栈 BF.undo。
-   删书的吐司撤销只是快捷入口（书本体在回收站里），这里推广到标注/书签/生词删除等
-   覆盖式写入操作。push({label, undo, ttl}) 后自动弹一条带「撤销」按钮的 toast，
-   点撤销执行 undo()。
-   约束：toast 驻留时长（8 秒）不是撤销时限——记录留在栈里（上限 20 条），
-   Ctrl+Z 是常驻入口，吐司消失后仍可撤销；文案按真实能力说「Ctrl+Z 可撤销」，
-   不把 ttl 写成删除倒计时。 */
-BF.undo = (function () {
-  var _stack = [];
-  /* 跨书判断：rec 记了 bookId 且当前正打开另一本时，撤销会改到「看不见的那本书」。
-     返回那本书的标题用于提示；非书籍动作（bookId 为空）或无当前书时不限制。 */
-  function _crossBook(rec) {
-    var cur = (BF.appState && BF.appState.currentBookId != null) ? String(BF.appState.currentBookId) : null;
-    var bid = (rec && rec.bookId != null) ? String(rec.bookId) : null;
-    if (!bid || !cur || bid === cur) return null;
-    /* 只报「属于另一本书」不够：用户听不懂该干什么。带上书名与一个直达动作，
-       拒绝的同时给出去路（记录留在栈里，打开那本书后 Ctrl+Z 仍可用）。 */
-    var title = '（id ' + bid + '）';
-    try {
-      var m = (BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || []).filter(function (b) { return b && String(b.id) === bid; })[0];
-      if (m && m.title) title = m.title;
-    } catch (e) { /* 元数据读不到就用 id 兜底，不影响拒绝本身 */ BF.err.report('undo.crossBookTitle', e); }
-    return { id: bid, title: title };
-  }
-  function _crossBookToast(other) {
-    if (!BF.noti) return;
-    BF.noti.warn('这条撤销属于《' + other.title + '》；先打开那本书再撤销', {
-      action: { label: '打开这本书', run: function () { BF.app.openBook(other.id); } },
-    });
-  }
-  function push(opts) {
-    opts = opts || {};
-    if (typeof opts.undo !== 'function') return false;
-    var label = String(opts.label || '操作');
-    var ttl = typeof opts.ttl === 'number' ? opts.ttl : 8000;
-    /* 撤销栈按书归属——登记时带上当前 bookId（caller 也可显式传 opts.bookId；
-       撤销时与当前书不符则提示并排除，不再「在 B 书里静默撤销 A 书的删除」。
-       不新开第二条撤销通道。 */
-    var rec = { label: label, undo: opts.undo, ttl: ttl, bookId: (typeof opts.bookId !== 'undefined' ? opts.bookId : (BF.appState ? BF.appState.currentBookId : null)) };
-    _stack.push(rec);
-    if (_stack.length > 20) _stack.shift();   /* 栈上限，防止无限增长 */
-    if (BF.noti) {
-      /* toast 的「撤销」action 直接持有本条 rec、按引用出栈执行——
-         撤销栈与 toast 逐条绑定；若跑 undo() 弹栈顶，连续两个可撤销
-         操作时，第 1 条 toast 的撤销实际撤的是最后一条操作。 */
-      BF.noti.success(label + '（Ctrl+Z 可撤销）', {
-        action: { label: '撤销', run: function () { BF.undo.undoOne(rec); } },
-        duration: ttl,
-      });
+/* ================= 18. BF.noti 通知系统 ================= */
+BF.noti = (function () {
+  const MAX_HIST = BF.CONFIG.NOTI_HIST_MAX;
+  const MAX_VISIBLE = BF.CONFIG.NOTI_VISIBLE_MAX; /* 同屏卡片上限。批量导出 50 本会一次性堆 50 个 DOM + 50 个定时器 */
+  let _badge = 0;
+  var _live = {};   /* type+message → 当前可见卡片，用于同文案去重计数 */
+  function hist() { return BF.store.lsGetArray(BF.store.K.NOTI_HIST, []); }
+  function _pushHist(rec) {
+    const h = hist();
+    /* 已读口径不写在每条记录上，而是一个「上次看过」时刻（见 markSeen）：
+       进面板就替用户标已读，等于替用户决定他看过没看过。 */
+    h.unshift(rec);
+    if (h.length > MAX_HIST) h.length = MAX_HIST;
+    /* 历史是「卡片没被看见时唯一的回响」：落盘失败要出声，不能静默缩短 */
+    if (BF.store.lsSet(BF.store.K.NOTI_HIST, h) !== true) {
+      try { if (BF.ui && BF.ui.setStatusDot) BF.ui.setStatusDot('warn'); } catch (e) {}
     }
-    return true;
   }
-  function undo() {
-    if (!_stack.length) return false;
-    var rec = _stack[_stack.length - 1];   /* 先窥视栈顶，跨书时不弹出，避免误撤 */
-    var other = _crossBook(rec);
-    if (other) { _crossBookToast(other); return false; }
-    _stack.pop();
-    try { rec.undo(); } catch (e) { BF.err.report('undo:' + rec.label, e); }
-    if (BF.noti) BF.noti.info('已撤销：' + rec.label);
-    return true;
+  function _show(type, message, opts) {
+    opts = opts || {};
+    const wrap = document.getElementById('noti-wrap');
+    /* 无障碍：通知容器带 role=status + aria-live=polite，动态插入
+       的卡片才会被读屏播报（否则听不到任何通知，含最高危的存储告警）；
+       error 级卡片再以 role=alert 提升为即时播报（assertive）。 */
+    if (wrap && !wrap.hasAttribute('aria-live')) {
+      wrap.setAttribute('role', 'status');
+      wrap.setAttribute('aria-live', 'polite');
+    }
+    /* 吐司之外的三样留痕（历史 / 未读角标 / 桌面通知）是「卡片没被看见」时唯一的回响：
+       通知中心靠历史、铃铛靠角标、后台标签页靠桌面通知。它们必须每次都记，
+       所以抽成尾函数 —— 新卡路径和去重路径都调它，不分叉写两份。 */
+    function _tail() {
+      if (!opts.silent) {
+        _pushHist({ type, message, t: Date.now() });
+        if (opts.onDesktop !== false && type !== 'loading' && BF.settings.get('desktopNoti') !== false &&
+          document.visibilityState === 'hidden' && 'Notification' in window) {
+          try { new Notification('纸鸢', { body: message, silent: true }); } catch (e) {}
+        }
+      }
+      if (type === 'ok' || type === 'warn' || type === 'err') {
+        _badge++;
+        try { BF.bus.emit(BF.EVENTS.NOTI, { badge: _badge }); } catch (e) {}
+      }
+    }
+    /* 同文案去重计数——连发同 type+message 时不再堆多张卡，
+       而是在原卡上累加 ×N 并刷新停留时长，避免刷屏。
+       去重收起的只是重复卡片：历史与角标照记（早退吞掉它们 = 用户以为只发生过一次）。 */
+    const _key = type + ' ' + message;
+    /* 已进退场动画的卡（_removed=true）不能再当去重目标（第24轮）：
+       它的倒计时/动画在跑，此时累加 ×N、重排定时器，会出现一张正在消失却标着
+       ×2 的幽灵卡，且新的一次反馈等于没弹。跳过它走新卡路径。 */
+    if (_live[_key] && _live[_key].parentNode && !_live[_key]._removed) {
+      const ec = _live[_key];
+      ec._n = (ec._n || 1) + 1;
+      let cnt = ec.querySelector('.n-count');
+      if (!cnt) {
+        cnt = document.createElement('span'); cnt.className = 'n-count'; cnt.textContent = '';
+        /* 计数挂在正文之后、关闭键之前：追在卡片尾巴上会排到「×」后面，读起来像第二个关闭键 */
+        const cl = ec.querySelector('.n-close');
+        if (cl) ec.insertBefore(cnt, cl); else ec.appendChild(cnt);
+      }
+      cnt.textContent = '×' + ec._n;
+      /* 去重命中时刷新动作闭包：同一 type+message 的不同次事件可能带不同的
+         重试动作（如两次不同选区的朗读失败，消息相同但「重讲」应针对各自文本）。
+         不刷新的话卡片仍绑第一次的 action，点「重讲本选区」会重讲上一段旧文本。 */
+      if (opts.action && opts.action.label) {
+        const actBtn = ec.querySelector('.n-act');
+        if (actBtn) {
+          actBtn.textContent = opts.action.label;
+          actBtn.onclick = function () { try { opts.action.run(); } catch (e) { BF.err.report('noti.action', e); } if (ec._removeFn) ec._removeFn(); };
+        }
+      }
+      if (ec._cancel) { try { ec._cancel(); } catch (e) {} ec._cancel = null; }
+      /* 判据必须是 'err'（_show 收到的档位）：写成 'error' 永不命中，错误卡退化成 3.5s */
+      const dur = opts.duration || (type === 'err' ? 15000 : 3500);
+      if (dur > 0 && BF.timers && BF.timers.timeout) ec._cancel = BF.timers.timeout(function () { if (ec._removeFn) ec._removeFn(); }, dur);
+      else if (dur > 0) ec._t = setTimeout(function () { if (ec._removeFn) ec._removeFn(); }, dur);
+      _tail();
+      return;
+    }
+    /* 免打扰：只收卡片，不吞反馈 —— 历史与未读照记（_tail 仍在），
+       且故障级(err)永远弹卡：错误看不见就等于没通知。 */
+    if (BF.settings.get('notiMute') && type !== 'err') { _tail(); return; }
+    const card = document.createElement('div');
+    card.className = 'noti-card ' + type;
+    /* 级别判据用 'err'（_show 收到的是 ok/warn/err/info），不是 'error'：
+       写错一档时故障卡只会挂 role=status，读屏等用户移动焦点才播报，
+       与上面「error 级以 alert 即时播报」的承诺相反。 */
+    card.setAttribute('role', type === 'err' ? 'alert' : 'status');
+    const msg = document.createElement('div');
+    msg.className = 'n-msg';
+    msg.textContent = message;
+    card.appendChild(msg);
+    if (opts.action && opts.action.label) {
+      const a = document.createElement('button');
+      a.className = 'n-act';
+      a.textContent = opts.action.label;
+      a.onclick = function () { try { opts.action.run(); } catch (e) { BF.err.report('noti.action', e); } remove(); };
+      card.appendChild(a);
+    }
+    const close = document.createElement('button');
+    close.className = 'n-close';
+    close.textContent = '×';
+    close.onclick = remove;
+    card.appendChild(close);
+    card._key = _key; card._removeFn = remove;
+    _live[_key] = card;   /* 登记到去重表，连发同文案时 _show 命中并累加 ×N */
+    function remove() {
+      if (card._removed) return;
+      card._removed = true;
+      if (card._key && _live[card._key] === card) delete _live[card._key];
+      /* 退场动画：不带过渡直接移除，多条通知同时消失会「啪」地跳变。
+         降级动效时立即移除，不留残影。 */
+      const rm = function () {
+        if (card.parentNode) card.parentNode.removeChild(card);
+      };
+      /* 走 BF.timers 以便 clearAll 统一清理（裸 setTimeout 不受定时器治理约束） */
+      if (card._cancel) { try { card._cancel(); } catch (e) {} card._cancel = null; }
+      const reduce = (function () {
+        try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+      })();
+      if (reduce || !card.animate) { rm(); return; }
+      try {
+        const anim = card.animate(
+          [{ opacity: 1, transform: 'translateX(0) scale(1)' },
+           { opacity: 0, transform: 'translateX(16px) scale(.98)' }],
+          { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' });
+        anim.onfinish = rm;
+        anim.oncancel = rm;
+        /* 兜底：动画被打断（元素被移出 DOM 等）时也要清理，走 timers 治理避免裸定时器残留 */
+        if (BF.timers && BF.timers.timeout) BF.timers.timeout(rm, 400); else setTimeout(rm, 400);
+      } catch (e) { rm(); }
+    }
+    if (wrap) {
+      /* 超上限时先摘最旧一张（连带取消其定时器），再挂新的 */
+      while (wrap.children.length >= MAX_VISIBLE) {
+        const oldest = wrap.firstElementChild;
+        if (!oldest) break;
+        if (oldest._cancel) { try { oldest._cancel(); } catch (e) {} oldest._cancel = null; }
+        /* 超上限摘卡必须同步删 _live 键（第24轮）：只从 DOM 移除时，
+           去重表里残留一个 parentNode=null 的陈旧_card 引用。批量导出几十本
+           会连续触发摘卡，_live 键只增不减，长期运行累积泄漏。
+           与 remove() 里的清理同一口径，条件也一致（只删指向自身的键）。 */
+        if (oldest._key && _live[oldest._key] === oldest) delete _live[oldest._key];
+        if (oldest._removeFn) oldest._removeFn = null;
+        if (oldest.parentNode) oldest.parentNode.removeChild(oldest);
+      }
+      wrap.appendChild(card);
+      /* 失败类吐司不该和「已保存」用同一个 3.5 秒：错误信息消失得比读它的速度还快，
+         等于没通知。给 err 类一档长停留（仍会自动收，不留永久残留）。
+         判据必须是 'err'（_show 收到的档位）：写成 'error' 永不命中。 */
+      const dur = opts.duration || (type === 'err' ? 15000 : 3500);
+      if (dur > 0 && BF.timers && BF.timers.timeout) card._cancel = BF.timers.timeout(remove, dur);
+      else if (dur > 0) { card._t = setTimeout(remove, dur); }
+    }
+    _tail();
   }
-  /* 按记录撤销：撤销栈与 toast 逐条绑定的
-     执行端——自栈中摘除本条（不弹出栈顶），执行
-     其 undo。 */
-  function undoOne(rec) {
-    if (!rec || typeof rec.undo !== 'function') return false;
-    var other = _crossBook(rec);
-    if (other) { _crossBookToast(other); return false; }
-    var i = _stack.indexOf(rec);
-    /* 记录已被 shift 淘汰（栈上限 20）后，其 toast 的撤销按钮仍可能存活。
-       此时 indexOf 为 -1：不能照旧执行 rec.undo()——那会撤销一个已不在栈里、
-       用户以为过期的操作。拒绝执行，让 toast 按钮变成无操作。 */
-    if (i < 0) return false;
-    _stack.splice(i, 1);
-    try { rec.undo(); } catch (e) { BF.err.report('undo:' + rec.label, e); }
-    if (BF.noti) BF.noti.info('已撤销：' + rec.label);
-    return true;
-  }
-  function count() { return _stack.length; }
-  return { push: push, undo: undo, undoOne: undoOne, count: count };
-})();
-
-/* 下一步引导器 BF.next。
-   硬规则：完成态 toast 带一个可点击的下一步动作（复用 noti 的 action），
-   空态带一个行动按钮。这里集中提供常用动作，各完成点引用。 */
-BF.next = (function () {
-  function act(label, run) { return { action: { label: label, run: run } }; }
   return {
-    /* 导入完成 → 立即阅读 / 再导入一本 */
-    afterImport: function (bookId) {
-      return act('立即阅读', function () { BF.app.openBook(bookId); });
+    success: function (m, o) { _show('ok', m, o); },
+    warn: function (m, o) { _show('warn', m, o); },
+    error: function (m, o) { _show('err', m, o); },
+    info: function (m, o) { _show('info', m, o); },
+    history: hist,
+    /* 未读口径与铃铛角标是两套独立事实：角标是这一阵的提醒压力（点铃铛即清），
+       未读是历史里的账 —— 用「上次看过」时刻算，不由系统替用户判定已读。 */
+    unreadCount: function () {
+      try { const seen = Number(BF.settings.get('notiSeenAt')) || 0; return hist().filter(function (x) { return (x.t || 0) > seen; }).length; } catch (e) { return 0; }
     },
-    /* 备份完成 → 打开基地恢复点 */
-    afterBackup: function () {
-      return act('查看备份', function () { try { BF.base && BF.base.open && BF.base.open(); } catch (e) {} });
+    markSeen: function () { try { BF.settings.set('notiSeenAt', Date.now()); return true; } catch (e) { BF.log && BF.log.warn('store.通知已读时刻写入失败：' + (e && e.message)); return false; } },
+    clearHistory: function () {
+      /* 清空历史必须可撤销（销毁用户可见数据却给不出一条回响，就是假反馈）。
+         走唯一撤销通道 act.run，不做裸 BF.undo.push。 */
+      var prev = BF.store.lsGetArray(BF.store.K.NOTI_HIST, []);
+      if (BF.act && BF.act.run) {
+        BF.act.run('清空通知历史', function () { BF.store.lsSet(BF.store.K.NOTI_HIST, []); }, {
+          /* 通知历史不属于任何一本书：登记时显式不带书归属，
+             否则「边读书边清空历史 → 换一本再按撤销」会被跨书判据误拦。 */
+          bookId: null,
+          undo: function () { BF.store.lsSet(BF.store.K.NOTI_HIST, prev); },
+          success: '已清空通知历史',
+        });
+      } else {
+        BF.store.lsSet(BF.store.K.NOTI_HIST, []);
+      }
     },
-    /* 目标达成 → 看统计 */
-    afterGoal: function () {
-      return act('看今日统计', function () { try { BF.wsUI && BF.wsUI.toggleStats && BF.wsUI.toggleStats(); } catch (e) {} });
-    },
-    /* AI 研读完成 → 存为笔记 */
-    afterAI: function (note) {
-      return act('存为笔记', function () {
-        try { if (BF.notes && BF.notes.create) { const n = BF.notes.create(BF.appState.currentBookId); if (n && BF.notes.update(n.id, { text: note })) BF.noti.success('已存入便签'); else BF.noti.warn('便签没有存进去：存储空间不足'); } } catch (e) { BF.err.report('next.afterAI', e); }
-      });
-    },
+    badge: function () { return _badge; },
+    resetBadge: function () { _badge = 0; },
   };
 })();
 

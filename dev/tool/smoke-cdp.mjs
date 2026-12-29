@@ -132,7 +132,7 @@ try {
   const bootMs = Date.now() - t0;
   ok('应用外壳就绪（BF.appState / BF.library / BF.reader）', ready, bootMs + 'ms');
   const title = await ev('document.title');
-  ok('标题含「北风」', /北风/.test(String(title || '')), String(title));
+  ok('标题含「纸鸢」', /纸鸢/.test(String(title || '')), String(title));
   const noSpeech = await ev("typeof window.speechSynthesis === 'undefined'");
   ok('会话确为无语音环境（speechSynthesis === undefined）', noSpeech === true);
   const ns = await ev("JSON.stringify({v: BF.VERSION || BF.VERSION_DISPLAY || '', page: BF.appState.currentPage, lib: typeof BF.library.chapNo, tts: typeof (BF.tts && BF.tts.start), ai: typeof (BF.ai && BF.ai.tools), hk: typeof (BF.hotkeys && BF.hotkeys.fmt)})");

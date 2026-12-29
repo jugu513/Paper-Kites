@@ -5,9 +5,7 @@ import { TXT } from '../patch.mjs';
 const SRC = readMaster(TXT);
 const t = makeTally();
 
-/* tts 命令 args 含 status */
-const ttsLine = SRC.slice(SRC.indexOf("{ name: 'tts'"), SRC.indexOf("{ name: 'tts'") + 260);
-t.check('tts args 含 status', /'stop', 'status'/.test(ttsLine));
+/* DSL 命令表随终端移除（任务38），tts args 断言随之退役。 */
 
 /* 通知中心截断提示 */
 const nc = SRC.indexOf('BF.notiCenter = ');

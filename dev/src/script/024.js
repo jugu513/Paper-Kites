@@ -177,16 +177,6 @@ BF.settings = (function () {
     mrTheme: 'wr-white', mrZoom: 100, mrCanvas: false,
     wsSync: false,   /* 工作区同步：本地 LS 增量同步到 OPFS */
     askOnExport: true,   /* 导出备份时弹窗询问是否加密 */
-    dslMode: 'terminal',   /* DSL 终端显示形态：terminal=命令行 / editor=脚本缓冲 */
-    dslPos: null,   /* DSL 终端窗口落点 {x,y}（视口左上角坐标）；null=按 CSS 居中 */
-    dslMax: false,  /* DSL 终端是否占满整屏（双击标题栏切换） */
-    /* 终端界面语言：en（默认）/ zh。只管终端自己说的话——外壳、回执、会话提示；
-       命令实现里的输出与 help 手册文本不随它变。 */
-    dslLang: 'en',
-    /* chat / Agent 会话话术独立设档：en（默认）/ zh。只切会话相关的壳话术
-       （提示符、开/关会话、运行中、中止/超时回执等）；终端其余外壳仍由
-       dslLang 决定；AI 回答内容的语言由系统提示词与提问决定，不归此档。 */
-    aiConvLang: 'en',
     settingsLayout: 'overview',  /* 设置页布局：overview=概览下钻 / grouped=分组平铺 / flat=原平铺。降噪用，默认概览 */
     ttsCompactNarrow: false,  /* 窄屏（≤420px）朗读栏：默认保留已播时间/倍速读数（压缩截断），开启才收起 */
     /* 两键此前只写不登记：每次写入都弹「不是已登记的设置项」，重启即丢。
@@ -432,10 +422,6 @@ BF.settings = (function () {
     { name: 'tabbar', keys: ['hideTabBar'], run: function () { if (BF.shell && BF.shell.sync) BF.shell.sync((BF.appState && BF.appState.currentPage) || 'home'); } },
     /* D2 开发者项开关：只重走 body class（与 theme.apply 同一落点），命令/数据不动 */
     { name: 'devtools', keys: ['devTools'], run: function () { document.body.classList.toggle('devtools', !!BF.settings.get('devTools')); } },
-    /* 终端语言：即时生效——只重画终端面板的静态标签与徽章，不重建面板、不动日志 */
-    { name: 'dslLang',
-      keys: ['dslLang'],
-      run: function () { if (BF.dslUI && BF.dslUI.applyLang) BF.dslUI.applyLang(); } },
   ];
   const _hotPending = Object.create(null);
   let _hotT = null;

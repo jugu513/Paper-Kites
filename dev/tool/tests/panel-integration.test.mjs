@@ -9,7 +9,7 @@ const CSS = fs.readFileSync(HTML, 'utf8');
 const t = makeTally();
 const between = (a, b) => { const i = SRC.indexOf(a); return SRC.slice(i, SRC.indexOf(b, i + a.length)); };
 
-/* ── 静态：速查面板搜索（175.js） ── */
+/* ── 静态：速查面板搜索（173.js） ── */
 const cheat = between('function cheatGroups()', '\n  /* ---------- 2.');
 t.check('速查: 手势分组加入', /\['手势', \[\]\]/.test(cheat));
 t.check('速查: 读 swipeEnabled/turnZone/direction', /swipeEnabled/.test(cheat) && /turnZone/.test(cheat) && /turnDirection/.test(cheat));
@@ -25,15 +25,10 @@ t.check('速查: 打开聚焦搜索框', /search\.focus\(\)/.test(cheat));
 t.check('速查: show 后再聚焦（无 TDZ）', cheat.indexOf('const show =') < cheat.indexOf('search.focus()'));
 t.check('CSS: 搜索/计数/空态/手势标记', /\.v4-cheat-search\s*\{/.test(CSS) && /\.v4-cheat-cnt\s*\{/.test(CSS) && /\.v4-cheat-empty\s*\{/.test(CSS) && /\.v4-cheat-hint\s*\{/.test(CSS));
 
-/* ── 静态：折叠记忆（013.js + 135.js） ── */
+/* ── 静态：折叠记忆（013.js；设置高级组折叠沿用同一瞬态键） ── */
 t.check('K表: UI_EXPAND 定义', /UI_EXPAND: 'ui_expand'/.test(SRC));
 t.check('UGC 排除: UI_EXPAND', /_UGC_EXCLUDE = new Set\(\[[^\]]*K\.UI_EXPAND/.test(SRC));
-const plugins = between('BF.pluginCenter = (function () {', '\n/* ===');
-t.check('折叠: _loadExpand 读 store', /function _loadExpand\(\)/.test(plugins) && /BF\.store\.K\.UI_EXPAND/.test(plugins));
-t.check('折叠: _saveExpand 写 store', /function _saveExpand\(v\)/.test(plugins));
-t.check('折叠: 初始从记忆读', /let _expanded = _loadExpand\(\)/.test(plugins));
-t.check('折叠: 切换时落盘', /_saveExpand\(_expanded\)/.test(plugins) && /显式操作才落盘/.test(plugins));
-t.check('折叠: 复位清记忆', /_resetExpand: function \(\) \{ _expanded = null; _saveExpand\(null\)/.test(plugins));
+/* 插件中心折叠记忆随 pluginCenter 移除（任务36），UI_EXPAND 瞬态键由设置高级组折叠沿用（133 段）。 */
 
 /* ── 可执行桩：速查搜索过滤 ── */
 const rows = [

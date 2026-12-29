@@ -14,10 +14,10 @@ const ok = (name, cond, extra) => {
   else { t.fail++; console.log('  ✗ ' + name + (extra ? ' — ' + extra : '')); }
 };
 
-const s116 = fs.readFileSync(path.join(SRC, '116.js'), 'utf8');
+const s116 = fs.readFileSync(path.join(SRC, '115.js'), 'utf8');
 const a = s116.indexOf('BF.ai._parseChapNo = function');
 const b = s116.indexOf('BF.ai.tools = {');
-ok('116.js 含 _parseChapNo 且位于 tools 之前', a > 0 && b > a);
+ok('115.js 含 _parseChapNo 且位于 tools 之前', a > 0 && b > a);
 const sandbox = { BF: { ai: {} } };
 vm.runInNewContext(s116.slice(a, b), sandbox);
 const P = sandbox.BF.ai._parseChapNo;

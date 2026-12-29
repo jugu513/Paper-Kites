@@ -17,7 +17,7 @@ const fsa = fs.readFileSync(path.join(ROOT, 'src', 'script', '011.js'), 'utf8');
 
 /* ① FSA 绑定链路完整（绑定 / 持久化 / 冷启动恢复 / 清除） */
 ok('有 bindRootHandle（用户手势选目录）', /async function bindRootHandle/.test(fsa) && /showDirectoryPicker/.test(fsa));
-ok('目录句柄持久化到独立 IDB', /await _rhSet\(h\)/.test(fsa) && /RH_DB = 'bf_fsa_root'/.test(fsa));
+ok('目录句柄持久化到独立 IDB', /await _rhSet\(h\)/.test(fsa) && /RH_DB = 'pk_fsa_root'/.test(fsa));
 ok('冷启动恢复 restoreRootHandle', /async function restoreRootHandle/.test(fsa) && /await _rhGet\(\)/.test(fsa));
 ok('权限过期静默清除回落', /await _rhDel\(\); return false/.test(fsa));
 ok('有 clearRootHandle 恢复内置', /async function clearRootHandle/.test(fsa));

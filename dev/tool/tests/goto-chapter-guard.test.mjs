@@ -3,7 +3,7 @@ import { makeTally } from '../harness.mjs';
 import { ROOT } from '../patch.mjs';
 import fs from 'node:fs';
 const t = makeTally();
-const s = fs.readFileSync(ROOT + '/src/script/175.js', 'utf8');
+const s = fs.readFileSync(ROOT + '/src/script/173.js', 'utf8');
 const seg = s.slice(s.indexOf("if (inReader && (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'g'"), s.indexOf('/* 字号微调'));
 
 t.check('无章节时不弹输入框', /if \(total < 1\)[\s\S]{0,80}return;/.test(seg));

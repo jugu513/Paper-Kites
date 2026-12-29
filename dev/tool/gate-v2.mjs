@@ -116,7 +116,7 @@ fs.writeFileSync(path.join(TMP, 'fallbacks.txt'), [...new Set(cssAll.match(/var\
 /* 版本串判据从 patch.mjs 的 VER/VER_DISPLAY 派生，不再写死版本号——
    此前判据里硬编码 alpha，改版号要连闸门一起改，漏了就变成「红」而没人知道原因。 */
 const verChecks = [
-  ['<title>', new RegExp('<title>北风 ' + escRe(VER_DISPLAY) + '</title>')],
+  ['<title>', new RegExp('<title>(?:纸鸢|北风) ' + escRe(VER_DISPLAY) + '</title>')],
   ['topbar', new RegExp('id="topbar-ver">' + escRe(VER_DISPLAY) + '<')],
   ['BF.version', new RegExp("BF\\.version\\s*=\\s*'" + escRe(VER) + "';")],
   ['VERSION_DISPLAY', new RegExp("BF\\.VERSION_DISPLAY\\s*=\\s*'" + escRe(VER_DISPLAY) + "';")],
@@ -178,7 +178,7 @@ gate('⑨ mask 不碰表单控件', maskRules.length === 0,
    多写点的代价这次全在旧代码里：BF.modal 自带一套旧 Tab 陷阱（判据还停在
    offsetParent）、confirm 的 Esc 监听每次调用漏一个、且除 Esc 之外的关闭路径
    让 Promise 永久 pending、DSL 与导入各自复述「谁开着」。 */
-const LAYER_IDS = ['modal-bg', 'import-bg', 'cmd-mask', 'v4-cheat', 'settings', 'drawer', 'dsl-console', 'bf-trash'];
+const LAYER_IDS = ['modal-bg', 'import-bg', 'cmd-mask', 'v4-cheat', 'settings', 'drawer', 'bf-trash'];
 const lines = src.split('\n');
 const bound = new Map();   /* 变量名 → Set<层 id> */
 lines.forEach((l) => {
@@ -364,7 +364,7 @@ const DESTRUCTIVE = {
    书籍信息弹窗「放弃未保存改动」，与 settings.reset 同属"确认一下再走"）。 */
 /* agent.addNote：AI 助手写便签，danger 1（可逆、可删、有快照撤销），面板文案承诺
    「写入类操作会先确认」——写点已加在 116.js，这里登记使其可归因、档位合法。 */
-const NON_DESTRUCTIVE = new Set(['dsl.elevate.', 'book.importDup', 'settings.reset', 'bookinfo.discard', 'agent.addNote']);
+const NON_DESTRUCTIVE = new Set(['dsl.elevate.', 'book.importDup', 'settings.reset', 'bookinfo.discard', 'agent.addNote']);  /* dsl.elevate.*：权限内核提权弹窗（128 段 BF.dsl.grantPerm） */
 const g14 = [];
 const tierByOp = new Map();
 for (const s of askSites) {
@@ -382,18 +382,6 @@ const opless = askSites.filter((s) => !s.op).length;
 const accountable = (noComment.match(/title: '确认执行：'/g) || []).length
   + (noComment.match(/Object\.assign\(\{\}, msg, \{ force: true \}\)/g) || []).length;
 if (opless !== accountable) g14.push(`${opless} 处确认写点无 op，可归因的只有 ${accountable} 处`);
-const g14dsl = [
-  ['上下文标记真源', /function isScript\(\) \{ return _scriptDepth > 0; \}/],
-  ['标记进出配对', /_scriptEnter\(\);[\s\S]{0,6000}?\} finally \{ _scriptExit\(\); \}/],
-  ['isScript 已对外', /isScript: isScript[,}]/],
-  ['ask 读同一真源', /function inDsl\(\)/],
-  ['终端危险档要敲字', /requireY:[^\n]*&& inDsl\(\)/],
-  ['终端不去重', /tier < 2 && !opts\.force && !inDsl\(\)/],
-  ['终端不吃记忆', /tier <= 1 && !opts\.force && !inDsl\(\)/],
-  ['时限不吃人', /_runBudget\(fn\(CONSOLE_BF/],
-  ['忙态可查', /busy: function \(\) \{ return _open; \}/],
-];
-for (const [n, re] of g14dsl) if (!re.test(noComment)) g14.push('DSL 通道缺 ' + n);
 if (/await timeout\(fn\(CONSOLE_BF/.test(noComment)) g14.push('旧 5s 时限仍在抢跑');
 if (/op: 'console\.resetAll'|op: 'cmd\.data\.reset'/.test(noComment)) g14.push('入口侧自带第二问（同一操作连弹两窗）');
 /* 回收站（R1.3-b）· 软删标记路线的三条承重墙：

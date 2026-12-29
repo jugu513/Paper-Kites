@@ -14,7 +14,7 @@ function block(file) {
 }
 function readMasterFrom() { return SRC; }
 
-/* ── 125.js 白噪音：visibilitychange + 暂停/恢复 AudioContext ── */
+/* ── 124.js 白噪音：visibilitychange + 暂停/恢复 AudioContext ── */
 const noiseStart = SRC.indexOf('BF.noise = (function ()');
 const noiseEnd = SRC.indexOf('/* ================= 环境背景动画', noiseStart);
 const noise = SRC.slice(noiseStart, noiseEnd > 0 ? noiseEnd : noiseStart + 8000);
@@ -23,7 +23,7 @@ t.check('白噪音: 后台暂停 ctx', /visibilityState === 'hidden'/.test(noise
 t.check('白噪音: 前台仅在有活跃音源时恢复', /visible/.test(noise) && /resume\(\)/.test(noise) && /active\(\)/.test(noise));
 t.check('白噪音: 暂停/恢复走统一函数', /function (pauseCtx|resumeCtx|_onVisible|_onHidden)/.test(noise));
 
-/* ── 153.js 自动滚动：后台暂停 + 记住原状态恢复 ── */
+/* ── 151.js 自动滚动：后台暂停 + 记住原状态恢复 ── */
 const scrollStart = SRC.indexOf('BF.enh.autoScroll = (function ()');
 const scrollEnd = SRC.indexOf('/* =================', scrollStart + 20);
 const scroll = SRC.slice(scrollStart, scrollEnd > 0 ? scrollEnd : scrollStart + 5000);

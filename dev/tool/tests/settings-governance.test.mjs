@@ -23,7 +23,7 @@ ok('遥控器复用统一排版面板（同源）', /readPanel\.mount\(tpBody\)/
 ok('遥控器朗读用同源全局绑定 data-set-num=ttsRate', /data-set-num="ttsRate"/.test(full));
 ok('遥控器排版/朗读控件用 data-rp / data-tts 委托', /data-rp="fs"/.test(full) && /data-tts="play"/.test(full));
 ok('遥控器样式类外提（.bf-remote 在样式块）', /\.bf-remote__head/.test(full));
-ok('LAYERS 清单登记 190 段为 ui 层', /"n":\s*"190"[\s\S]{0,120}"layer":\s*"ui"/.test(fs.readFileSync(path.join(ROOT, 'src', 'LAYERS.json'), 'utf8')));
+ok('LAYERS 清单登记 188 段为 ui 层', /"n":\s*"188"[\s\S]{0,120}"layer":\s*"ui"/.test(fs.readFileSync(path.join(ROOT, 'src', 'LAYERS.json'), 'utf8')));
 
 /* ② 菜单入口 */
 ok('阅读器更多菜单有遥控器项（data-remote-open）', /readRemote[\s\S]{0,120}data-remote-open/.test(full));

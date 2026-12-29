@@ -10,7 +10,7 @@ const CSS = fs.readFileSync(HTML, 'utf8');   /* CSS 内联在 HTML 成品里，�
 const t = makeTally();
 const between = (a, b) => { const i = SRC.indexOf(a); return SRC.slice(i, SRC.indexOf(b, i + a.length)); };
 
-/* ── 静态：便签按章分组（157.js） ── */
+/* ── 静态：便签按章分组（155.js） ── */
 const notes = between('BF.notes = (function () {', '\n/* ===');
 t.check('便签: _groupBy 视图态默认 time', /let _groupBy = 'time'/.test(notes));
 t.check('便签: 按章分桶按 chapterIdx', /n\.chapterIdx != null.*第.*章/.test(notes));
@@ -22,7 +22,7 @@ t.check('便签: 分组切换按钮 data-bn-group', /data-bn-group="time"/.test(
 t.check('便签: 分组点击事件改 _groupBy', /_groupBy = b\.getAttribute\('data-bn-group'\)/.test(notes));
 t.check('便签: sticky 分组标题', /data-bn-grouphead/.test(notes) && /position:sticky/.test(notes));
 
-/* ── 静态：HTML 笔记导出（148.js） ── */
+/* ── 静态：HTML 笔记导出（146.js） ── */
 const exp = between('BF.enh.exportNotes = function (fmt) {', '\n};');
 t.check('导出: html 分支存在', /fmt === 'html'/.test(exp));
 t.check('导出: DOCTYPE + lang zh-CN', /<!DOCTYPE html><html lang="zh-CN">/.test(exp));

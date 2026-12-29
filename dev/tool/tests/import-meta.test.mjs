@@ -17,10 +17,10 @@ ok('047：声明 _metaTitle/_metaAuthor + _metaClean（控制字符→空格、�
 ok('047：解析后取 parsed.title / parsed.creator，书名 120 / 作者 80 截断', s047.includes("_metaTitle = _metaClean(parsed && parsed.title, 120);") && s047.includes("_metaAuthor = _metaClean(parsed && (parsed.creator || parsed.author), 80);"));
 ok('047：书名容器优先、文件名兜底；作者写入 book.author', s047.includes("BF.library._newBookRecord({ id: id, title: _metaTitle || name, size: file.size, chapters: chapters, enc: enc, src: 'file' });") && s047.includes('if (_metaAuthor) book.author = _metaAuthor;'));
 
-const s181 = r(path.join(SRC, '181.js'));
+const s181 = r(path.join(SRC, '179.js'));
 ok('181：EPUB 章节抽正文前剥掉 <head>…</head>（<title> 不再混进首行）', s181.includes("let text = this._html2Text(html.replace(/<head[\\s\\S]*?<\\/head>/i, ''));"));
 ok('181：EPUB 返回 title / creator（供 047 使用）', /return \{ title: title, creator: creator, chapters: chapters \};/.test(s181));
-const s186 = r(path.join(SRC, '186.js'));
+const s186 = r(path.join(SRC, '184.js'));
 ok('186：HTML 解析取 <title> 作为书名（与 047 配套）', s186.includes("const tm = html0.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);") && s186.includes('return { title: title, chapters: chapters };'));
 
 console.log('H1 元数据回归：' + t.pass + ' pass / ' + t.fail + ' fail');

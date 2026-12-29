@@ -1,950 +1,433 @@
-/* 分区标题表：懒渲染占位骨架用（避免为了拿标题就把重分区整个构建一遍） */
-BF.settingsUI.TITLES = {
-  appearance: '外观', reading: '阅读', shelf: '书架', parse: '解析', tts: '语音', ai: 'AI 服务',
-  data: '数据', help: '帮助', hotkeys: '快捷键自定义',
-  /* changelog 必须在册：缺登记会把该分区标题直接渲染成英文原名，
-     与同级其余中文分区不一致。 */
-  changelog: '更新日志',
-  /* taste / onboard 同病同修 —— 导航与概览标题会回退成英文原名。 */
-  taste: '界面口味', onboard: '首启引导',
-  /* 界面分区：换骨架项（界面方案/黑白简约/曲径/A线）住这里。 */
-  experimental: '界面',
-  readPanel: '阅读设置',
-  /* 内部 id 直出：guard / plans 两个分区标题原来显示英文原名。 */
-  guard: '安全与授权', plans: '存储与预案',
+/* ================= 分区实现 ================= */
+/* 分组恢复默认：每 6 个设置项后跟一条「恢复默认」，只还原本组键。
+   由 _row 收口计数（所有分区的行都过这里），按当前渲染分区换组；
+   热键/插件/帮助/引导/AI 不参与 —— 重绑、密钥与自建预设不属于可还原的普通设置项。 */
+BF.settingsUI._RESET_EVERY = 6;
+BF.settingsUI._RESET_SKIP = { hotkeys: 1, plugins: 1, help: 1, onboard: 1, ai: 1 };
+BF.settingsUI._curSec = null;    /* 由各渲染路径在 sec.render() 前后设置/清空 */
+BF.settingsUI._resetBuf = { sec: null, n: 0, keys: [] };
+BF.settingsUI._resetRowHtml = function (keys) {
+  return '<div class="setting-reset-row">' +
+    '<button type="button" class="btn btn-xs" data-reset-keys="' + BF.dom.escAttr(keys.join(',')) + '" aria-label="恢复本组默认设置">恢复默认</button></div>';
 };
-/* 概览卡摘要：超过两项只留前两项，后面收成「等 N 项」。
-   界面这类卡原来一行塞五个开关状态，扫一眼读不完，也没法比较。 */
-BF.settingsUI._shortSum = function (s) {
-  if (!s) return '';
-  const parts = String(s).split(' · ');
-  if (parts.length <= 2) return s;
-  return parts.slice(0, 2).join(' · ') + ' 等 ' + parts.length + ' 项';
-};
-/* 折叠组头文案：收起时也把「里面有几项」摆出来，省得用户为一个可能空的组白点一次。
-   导航与概览两处共用，展开箭头与项数只在这里定义一处。 */
-BF.settingsUI._groupLabel = function (title, count, open) {
-  return title + ' · ' + count + ' 项' + (open ? ' ▾' : ' ▸');
-};
-/* 不单独出现在导航与概览里的分区：入口已并入别处。
-   界面口味 / 界面并入「外观」详情页的分段切换；首启引导并入「帮助」。 */
-BF.settingsUI.HIDDEN_SECS = { taste: 1, experimental: 1, onboard: 1 };
-/* 设置概览分组：把平铺的分区按使用频率归成四组，概览卡与左侧导航共用这张表。
-   只做视觉分组与折叠，不删分区、不合并渲染逻辑，下钻与缓存机制完全不动。
-   没列进来的分区自动落到「其他」，以后新增分区即使忘了登记也不会消失。
-   collapsed 的组默认收起，状态记在 UI_EXPAND（瞬态，不进备份）。 */
-BF.settingsUI.GROUPS = [
-  { title: '外观与阅读', secs: ['appearance', 'reading', 'shelf'] },
-  { title: '语音与问答', secs: ['tts', 'ai'] },
-  { title: '数据与工具', secs: ['data', 'guard', 'plans'] },
-  { title: '高级', collapsed: true, secs: ['parse', 'hotkeys', 'changelog'] },
-  { title: '帮助', secs: ['help'] },
-];
-/* 首屏立即渲染的分区数；其余分区滚动进入前 200px 才真正构建 DOM。
-   分区按需懒构建，首屏不为最重的分区买单。
-   需要全量时用 BF.settingsUI.renderAll（重置 / 打印 / 自动化测试均走它）。 */
-BF.settingsUI.LAZY_FROM = BF.CONFIG.SETTINGS_LAZY_FROM;
-/* 数值设置的合法区间只在这一处定义（BF.settings.RANGES）：写侧（clampNum 交互时夹紧、
-   clampAllNumInputs 分区构建后校正显示）与读侧（get / num / BF.prefs.resolve 生效前夹取）
-   共用同一张表，两处各写一份就会出现「面板显示 32、实际生效 40」这种对不上的形态。
-   HTML 上的 min/max 只管得住滑块和步进按钮，管不到「type=number 手打越界 /
-   存储里的脏值 / 程序化写入」，运行时夹紧必须以本表为准。 */
-BF.settingsUI.NUM_RANGES = BF.settings.RANGES;
-/* 越界即夹到端点，并回写输入框显示：留「显示 99999、实际生效 140」是最坏的形态。
-   夹过时给一次行内说明，不弹 toast。 */
-BF.settingsUI.clampNum = function (name, v, el) {
-  var r = BF.settingsUI.NUM_RANGES[name];
-  if (!r || typeof v !== 'number' || isNaN(v)) return v;
-  var out = v, over = null;
-  if (v < r.min) { out = r.min; over = '过小'; }
-  else if (v > r.max) { out = r.max; over = '过大'; }
-  if (over && el && el.isConnected) {
-    el.value = out;
-    BF.settingsUI._showNumHint(el, out, over);
-  } else if (!over && el) {
-    BF.settingsUI._clearNumHint(el);       /* 回到合法区间即撤掉说明 */
-  }
-  return out;
-};
-BF.settingsUI._showNumHint = function (el, clamped, over) {
-  if (!el || !el.parentNode) return;
-  var hint = el.parentNode.querySelector('[data-num-hint]');
-  if (!hint) {
-    hint = document.createElement('span');
-    hint.setAttribute('data-num-hint', '');
-    hint.style.cssText = 'font-size:11px;margin-left:6px;color:var(--warning-ink);flex:none';
-    el.parentNode.appendChild(hint);
-  }
-  hint.textContent = '超出可用范围，已按' + over + '夹到 ' + clamped;
-};
-BF.settingsUI._clearNumHint = function (el) {
-  if (!el || !el.parentNode) return;
-  var hint = el.parentNode.querySelector('[data-num-hint]');
-  if (hint && hint.parentNode) hint.parentNode.removeChild(hint);
-};
-/* 读侧校正：存储脏值 / 程序化越界写进的值不会经过写侧，
-   分区渲染出来后按同一张表把显示值夹回去（只改显示，不动存储——用户下次交互才落盘）。 */
-BF.settingsUI.clampAllNumInputs = function (root) {
-  if (!root || !root.querySelectorAll) return;
-  root.querySelectorAll('[data-set-num],[data-set-step]').forEach(function (el) {
-    var name = el.getAttribute('data-set-num') || el.getAttribute('data-set-step');
-    var raw = parseFloat(el.value);
-    if (isNaN(raw)) return;
-    var v = BF.settingsUI.clampNum(name, raw, null);
-    if (v !== raw) el.value = v;
-  });
-};
-BF.settingsUI._io = null;
-/* 按 secId 缓存已渲染分区 + 脏标记重建。
-   缓存避免每次 open 全量重建 sec.render()（最重分区 60+ 行 DOM）；
-   脏标记由设置变更精确驱动（key→secId 映射，构建自分区内 data-set* 属性），
-   保证「从面板外改了某设置 → 再开面板」该分区被重建、绝不显示旧值。
-   _cache: secId → 已构建的分区根节点（脱离文档但仍存活，可整体复用）
-   _dirty: secId → true 表示需重建
-   _keys:  设置键 → [secId]，由 build 扫描分区 DOM 的 data-set* 属性填充 */
-BF.settingsUI._cache = BF.settingsUI._cache || {};
-BF.settingsUI._dirty = BF.settingsUI._dirty || {};
-BF.settingsUI._keys = BF.settingsUI._keys || {};
-function _collectKeys(elm, secId) {
-  if (!elm || !elm.querySelectorAll) return;
-  var seenKey = {};   /* 同一次收集里每个键见到第几次：单选成组时保证 id 不撞 */
-  elm.querySelectorAll('[data-set],[data-set-num],[data-set-step],[data-set-text]').forEach(function (n) {
-    var k = n.getAttribute('data-set') || n.getAttribute('data-set-num') || n.getAttribute('data-set-step') || n.getAttribute('data-set-text');
-    if (!k) return;
-    var arr = BF.settingsUI._keys[k] || (BF.settingsUI._keys[k] = []);
-    if (arr.indexOf(secId) < 0) arr.push(secId);
-    /* 控件补 id、行 label 补 for：读屏念得出这一项是什么，点标签就能聚焦。
-       id 按「分区 + 键 + 区内序号」生成，与构建顺序无关（重建同一分区得到同一批 id）；
-       不查 document 查重 —— 分区是懒建可缓存的，节点此刻往往还没进 DOM，查了也不准。
-       按设置键找控件请走 BF.settingsUI._ctl（属性选择器），别把 id 拼法当约定。 */
-    if (!n.id) {
-      seenKey[k] = (seenKey[k] || 0) + 1;
-      n.id = 'set-' + secId + '-' + k + (seenKey[k] > 1 ? '-' + seenKey[k] : '');
-    }
-    if (n.id) {
-      var rowEl = n.closest ? n.closest('.setting-row') : null;
-      var labEl = rowEl && rowEl.querySelector('label');
-      if (labEl && !labEl.getAttribute('for')) labEl.setAttribute('for', n.id);
-    }
-    if (_isSecretKey(k) && n.tagName === 'INPUT') _decorateSecretRow(n, k);
-  });
-}
-/* 设置控件的唯一取法：按 data-set* 属性找，而不是按 id 拼名。
-   id 只有个别行是手写在行内源码里的（如 Edge 凭据 Token），其余行没有；
-   那几处写死 getElementById('set-' + 键) 的跳转因此一直抓不到东西，
-   焦点落不到该填的那一项上。运行时补的 id 也不该被当成长期约定。 */
-BF.settingsUI._ctl = function (k) {
-  return document.querySelector('[data-set="' + k + '"],[data-set-text="' + k + '"],[data-set-num="' + k + '"],[data-set-step="' + k + '"]');
-};
-/* 密钥行的补充控件：显示 / 复制 / 清除，在分区构建时就地插到输入框右边。
-   为什么不写进行内源码：这两行与上游基线逐字节锁定（闸门③「密钥输入行」），
-   多一个字符就判漂移 —— 而闸门判据不许为了让它变绿而放宽。
-   这里一律按 dataset 比对键名，不拼出带键名的锚点字面串：
-   闸门取的是「第一条含该串的整行」，在这两行之前出现那串字面量，锚点就会匹配到别处。 */
-function _isSecretKey(k) { return k === 'aiApiKey' || k === 'mimoApiKey'; }
-function _secretInput(k) { return document.querySelector('input[data-set-text="' + k + '"]'); }
-function _secretOut(k) { return document.querySelector('[data-copy-out="' + k + '"]'); }
-function _secretSay(k, txt, bad) {
-  var s = _secretOut(k);
-  if (s && s.isConnected) { s.textContent = txt; s.style.color = bad ? 'var(--warning-ink)' : 'var(--text-weak)'; }
-}
-function _tail4(v) { var s = String(v || ''); return s.length > 4 ? s.slice(-4) : ''; }
-/* 打码态：输入框里不留明文，值只留在存储里。
-   「已设置 · 尾 4 位」够认出是哪把密钥，不够被截图或肩窥复原。 */
-function _maskSecretInput(input, k) {
-  var stored = BF.settings.get(k) || '';
-  input.removeAttribute('value');
-  input.value = '';
-  input.type = 'password';
-  input.setAttribute('data-secret-masked', '1');
-  input.placeholder = stored ? ('已设置 · 尾 ' + _tail4(stored) + '；输入新值即替换') : '未设置；粘贴后移开焦点即保存';
-}
-/* 显示原文的复位：值清掉、type 回 password、眼睛复位。
-   设置分区节点会被缓存复用，留下明文就等于下次打开面板直接明文可见。 */
-var _revealReset = new Map();
-function _hideSecret(k) {
-  var f = _revealReset.get(k);
-  if (f) { try { f(); } catch (e) {} _revealReset.delete(k); }
-  var input = _secretInput(k);
-  if (!input || input.getAttribute('data-secret-masked') === '1') return;
-  _maskSecretInput(input, k);
-  var eye = document.querySelector('[data-secret-eye="' + k + '"]');
-  if (eye) eye.setAttribute('aria-pressed', 'false');
-}
-function _showSecret(k) {
-  var input = _secretInput(k);
-  var v = BF.settings.get(k) || '';
-  if (!input) return;
-  if (!v) { _secretSay(k, '还没设置密钥', true); return; }
-  input.removeAttribute('data-secret-masked');
-  input.type = 'text';
-  input.value = v;
-  var eye = document.querySelector('[data-secret-eye="' + k + '"]');
-  if (eye) eye.setAttribute('aria-pressed', 'true');
-  _secretSay(k, '原文显示中：10 秒后自动打码，点别处或按 Esc 立即打码', false);
-  var cancelT = BF.timers.timeout(function () { _hideSecret(k); }, 10000);
-  /* 复位不依赖面板关闭钩子：点行外、按 Esc、超时，三条都能把明文收回去。 */
-  var onDown = function (e) {
-    var row = input.parentNode;
-    if (row && row.contains(e.target)) return;   /* 行内操作（复制/清除）不打断显示 */
-    _hideSecret(k);
-  };
-  var onKey = function (e) {
-    if (e.key !== 'Escape') return;
-    var inp = _secretInput(k);
-    /* 只在确实收起了明文时截断 Esc：否则放行给启动区 escTop 关面板。
-       与查找框同一约定——一次按键只处理一层。 */
-    if (inp && inp.getAttribute('data-secret-masked') !== '1') {
-      _hideSecret(k);
-      e.stopPropagation();
-    }
-  };
-  document.addEventListener('mousedown', onDown, true);
-  document.addEventListener('keydown', onKey, true);
-  _revealReset.set(k, function () {
-    try { cancelT(); } catch (e) {}
-    document.removeEventListener('mousedown', onDown, true);
-    document.removeEventListener('keydown', onKey, true);
-  });
-}
-/* 一次性小面板：两次点击，不弹模态、不重建设置面板 —— 面板一重建，眼睛刚显示的内容就没了。 */
-function _askRevealInline(k) {
-  var s = _secretOut(k);
-  if (!s) return;
-  s.innerHTML = '显示原文？' +
-    '<button class="btn btn-xs" data-reveal-once="' + k + '">只看一次</button> ' +
-    '<button class="btn btn-xs" data-reveal-always="' + k + '">以后都允许</button>';
-  try { s.style.color = 'var(--text-weak)'; } catch (e) {}
-}
-function _eyeClick(k) {
-  var input = _secretInput(k);
-  if (input && input.getAttribute('data-secret-masked') !== '1') { _hideSecret(k); _secretSay(k, '', false); return; }
-  var mode = BF.settings.get('keyReveal') || 'ask';
-  if (mode === 'mask') { _secretSay(k, '已设为「永不显示」；要看得先把「密钥显示」改成别的档', true); return; }
-  if (mode === 'allow') { _showSecret(k); return; }
-  _askRevealInline(k);
-}
-function _clearSecret(k) {
-  BF.ask.confirm({
-    title: '清除密钥', danger: 2, op: 'key.clear', confirmText: '清除',
-    body: '清除后这一项回到「未设置」，AI 对话 / 朗读要重新填。当前值不会另存到任何地方。',
-  }).then(function (ok) {
-    if (!ok) return;
-    _hideSecret(k);
-    BF.settings.set(k, '');
-    var input = _secretInput(k);
-    if (input) _maskSecretInput(input, k);
-    _secretSay(k, '已清除', false);
-  });
-}
-function _decorateSecretRow(input, k) {
-  var p = input.parentNode;
-  if (!p || p.querySelector('[data-copy-out]')) return;
-  if (input.getAttribute('data-key-locked') === '1') {
-    var lock = document.createElement('span');
-    lock.className = 'pane-hint';
-    lock.setAttribute('role', 'status');
-    lock.setAttribute('data-copy-out', k);
-    lock.textContent = '已配备免费模型，开箱即用，无需填写';
-    input.insertAdjacentElement('afterend', lock);
-    return;
-  }
-  /* 控件列打上标记：加了按钮以后窄屏一行装不下（输入框有 min-width，按钮会被顶出屏幕外，
-     400px 实测溢出 34px 完全点不到），这一档允许控件列内部换行。样式写在样式表里，不塞内联。 */
-  try { p.classList.add('set-secret-ctl'); } catch (e) {}
-  var eye = document.createElement('button');
-  eye.type = 'button';
-  eye.className = 'btn btn-xs';
-  eye.setAttribute('data-secret-eye', k);
-  eye.setAttribute('aria-pressed', 'false');
-  eye.textContent = '显示';
-  var copy = document.createElement('button');
-  copy.type = 'button';
-  copy.className = 'btn btn-xs';
-  copy.setAttribute('data-secret-copy', k);
-  copy.textContent = '复制';
-  var clr = document.createElement('button');
-  clr.type = 'button';
-  clr.className = 'btn btn-xs';
-  clr.setAttribute('data-secret-clear', k);
-  clr.textContent = '清除';
-  var out = document.createElement('span');
-  out.className = 'pane-hint';
-  out.setAttribute('role', 'status');
-  out.setAttribute('data-copy-out', k);
-  input.insertAdjacentElement('afterend', eye);
-  eye.insertAdjacentElement('afterend', copy);
-  copy.insertAdjacentElement('afterend', clr);
-  clr.insertAdjacentElement('afterend', out);
-  _maskSecretInput(input, k);
-}
-/* 分区内容不是设置键的函数（无键可缓存）的走这里统一排除；
-   ⇒ 不参与缓存复用，否则「装了插件再开设置」看到的是上一次那份列表。 */
-BF.settingsUI._cacheable = function (id) { return true; };
-BF.settingsUI._putCache = function (id, node) {
-  if (!BF.settingsUI._cacheable(id) || !node) return;
-  BF.settingsUI._cache[id] = node;
-  BF.settingsUI._dirty[id] = false;
-};
-BF.settingsUI.markDirty = function (key) {
-  var secs = BF.settingsUI._keys[key];
-  if (secs && secs.length) {
-    for (var i = 0; i < secs.length; i++) BF.settingsUI._dirty[secs[i]] = true;
-  } else {
-    /* 未知键（如首次渲染前外部改动，或该键不在任何分区的 data-set* 上）：
-       保守地把所有分区标脏，下一次全量重建，绝不残留旧值。 */
-    var all = BF.settingsUI.sections || [];
-    for (var j = 0; j < all.length; j++) BF.settingsUI._dirty[all[j].id] = true;
-  }
-};
-
-BF.settingsUI.summary = function (id) {
+/* 收尾：分区末尾不足一组的余项也要有恢复入口（否则每区最后几项永远不可还原）。
+   在三条渲染路径建完节点、入缓存之前调用，保证缓存节点带按钮。 */
+BF.settingsUI._resetFlush = function (host, secId) {
   try {
-    /* 摘要里只出现给人看的名字：设置里存的是 ASCII 档名（dark / serif / auto / tokenriver），
-       原样贴出来就成了「外观：dark · serif · 编码 auto」这种半截英文。同名表：外观走登记表，
-       字体走设置行的同一组选项，服务商走能力表。 */
-    const _FF = { sans: '无衬线', serif: '衬线', kai: '楷体' };
-    if (id === 'appearance') return '外观：' + BF.skin.label(BF.skin.get()) + ' · 字号 ' + (BF.settings.get('fontSize') || 17);
-    if (id === 'taste') { var n = (BF.TASTE || []).filter(function (t) { return BF.settings.get(t.key) === 'true' || BF.settings.get(t.key) === true; }).length; return '已开启 ' + n + ' 项界面口味'; }
-    if (id === 'experimental') { var _SK = { default: '朱砂书卷', apple: 'Apple 系', mixed: '混搭' }; return '界面方案：' + ((BF.uiStyle && BF.uiStyle.label(BF.uiStyle.get())) || '经典') + ' · 风格：' + (_SK[BF.settings.get('skinStyle')] || '朱砂书卷') + ' · 黑白简约：' + (BF.settings.get('bwMode') ? '开' : '关') + ' · 曲径：' + (BF.settings.get('qjMode') ? '开' : '关'); }
-    if (id === 'reading') return '字号 ' + (BF.settings.get('fontSize') || 17) + ' · 行距 ' + (BF.settings.get('lineHeight') || 1.95) + ' · ' + (_FF[BF.settings.get('fontFamily')] || _FF.serif);
-    if (id === 'shelf') return '书架快捷方式';
-    if (id === 'parse') {
-      const _enc = BF.settings.get('encoding');
-      return '分章：' + (BF.settings.get('mergeTocBlock') ? '合并目录' : '不合并') + ' · 编码 ' + ((!_enc || _enc === 'auto') ? '自动' : _enc);
+    const buf = BF.settingsUI._resetBuf;
+    if (buf.sec === secId && buf.keys.length && !BF.settingsUI._RESET_SKIP[secId]) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = BF.settingsUI._resetRowHtml(buf.keys.slice());
+      const sec = host.querySelector('.settings-section') || host.firstElementChild;
+      if (sec && wrap.firstChild) sec.appendChild(wrap.firstChild);
     }
-    if (id === 'tts') {
-      /* 显示档位名而不是设置里的原始值：'online' / 'offline' 是历史值名，
-         用户在这一屏看到的是「Edge 在线」「浏览器语音」，两处该说同一种话 */
-      const _f = BF.tts.forcedEngine();
-      return '引擎 ' + (_f ? ((BF.tts.cap(_f) || {}).label || _f) : '自动') + ' · 语速 ' + (BF.settings.get('ttsRate') || 1);
-    }
-    if (id === 'ai') {
-      /* 未显式选过服务商时摘要不应显示「未选」：运行时本就回落到内置通道，
-         摘要按同一口径回落到内置 provider 名，避免与详情里的已选项自相矛盾。 */
-      const _pid = BF.settings.get('aiProvider') || 'xinghuo';
-      const _p = (BF.ai && BF.ai.providers ? BF.ai.providers() : []).find(function (x) { return x.id === _pid; });
-      return '服务商 ' + (_p ? _p.name : '未选') + ' · 模型 ' + (BF.settings.get('aiModel') || '默认');
-    }
-    if (id === 'data') return '自动备份：' + (BF.settings.get('autoBackup') ? '开' : '关');
-    /* 本机服务：摘要直接说在线/未启动，别让卡片空着——新手卡在这一格最容易以为功能没装。 */
-    if (id === 'guard') {
-      var on = !!(BF.ctl && BF.ctl.available && BF.ctl.available());
-      return '本机服务：' + (on ? '在线 · 转发与巡检已接管' : '未启动 · 双击启动纸鸢');
-    }
-    /* 自动预案：给条数与最近一次结果，卡面就能看出它是不是一直在干活。 */
-    if (id === 'plans') {
-      var h = (BF.plans && BF.plans.history ? BF.plans.history() : []) || [];
-      return '已记录 ' + h.length + ' 条 · 后台自动体检';
-    }
-    /* 终端：定位类分区，一句话说清它能干什么，不摆 ASCII 参数。 */
-    if (id === 'help') return '版本 ' + (BF.VERSION_DISPLAY || '');
-    if (id === 'onboard') return '首启引导';
-    if (id === 'hotkeys') return '快捷键重绑';
-  } catch (e) {}
-  return '';
-};
-/* 概览/子页模式下的左侧导航：概览时每项是下钻入口；子页时隐藏（返回由详情页头部承担）。 */
-/* 导航/概览展示层入口集：readPanel 是 reading 的统一面板下钻终点，不是独立设置主题。
-   合并双轨后不再单列入导航与概览，但分区注册与 detail:'readPanel' 下钻全部保留，
-   保证阅读器字体面板、设置直达按钮、verify-rp/p1/p2 的组件挂载契约不变。 */
-BF.settingsUI._navSections = function () {
-  return (BF.settingsUI.sections || []).filter(function (sec) {
-    return sec.id !== 'readPanel' && !BF.settingsUI.HIDDEN_SECS[sec.id];
-  });
-};
-/* 高级组折叠状态：记在 UI_EXPAND（与插件折叠记忆同一个瞬态键，不进 UGC/备份） */
-BF.settingsUI._groupOpen = function (title, dflt) {
-  try {
-    const o = BF.store.lsGet(BF.store.K.UI_EXPAND, {}) || {};
-    const m = o.settingsGroups || {};
-    return typeof m[title] === 'boolean' ? m[title] : dflt;
-  } catch (e) { return dflt; }
-};
-BF.settingsUI._setGroupOpen = function (title, v) {
-  try {
-    const o = BF.store.lsGet(BF.store.K.UI_EXPAND, {}) || {};
-    o.settingsGroups = o.settingsGroups || {};
-    o.settingsGroups[title] = !!v;
-    BF.store.lsSet(BF.store.K.UI_EXPAND, o);
+    buf.sec = null; buf.n = 0; buf.keys = [];
   } catch (e) {}
 };
-BF.settingsUI._renderNav = function (detailId) {
-  const nav = document.getElementById('settings-nav');
-  if (!nav) return;
-  if (nav.__navOnClick) nav.removeEventListener('click', nav.__navOnClick);
-  nav.__navOnClick = null;
-  nav.innerHTML = '';
-  if (detailId) { nav.style.display = 'none'; return; }
-  nav.style.display = '';
-  const secs = BF.settingsUI._navSections();
-  /* 按分组输出，组间加一枚小标题当分隔；未登记的分区落在「其他」 */
-  const byId = {};
-  secs.forEach(function (sec) { byId[sec.id] = sec; });
-  const seen = {};
-  const btnHTML = function (sec, extra) {
-    seen[sec.id] = 1;
-    const t = BF.settingsUI.TITLES[sec.id] || sec.id;
-    return '<button type="button"' + (extra || '') + ' data-nav-sec="' + BF.dom.escAttr(sec.id) + '" aria-current="false">' + BF.dom.esc(t) + '</button>';
-  };
-  const parts = [];
-  (BF.settingsUI.GROUPS || []).forEach(function (g) {
-    const list = (g.secs || []).map(function (id) { return byId[id]; }).filter(Boolean);
-    if (!list.length) return;
-    if (g.collapsed) {
-      /* 高级组可折叠：组头是按钮，子项随展开状态显隐 */
-      const open = BF.settingsUI._groupOpen(g.title, false);
-      parts.push('<button type="button" class="settings-nav-group settings-nav-groupbtn" data-nav-group="' + BF.dom.escAttr(g.title) + '" data-nav-count="' + list.length + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + BF.dom.esc(BF.settingsUI._groupLabel(g.title, list.length, open)) + '</button>');
-      list.forEach(function (sec) { parts.push(btnHTML(sec, ' data-nav-child="' + BF.dom.escAttr(g.title) + '"' + (open ? '' : ' hidden'))); });
-    } else {
-      parts.push('<div class="settings-nav-group">' + BF.dom.esc(g.title) + '</div>');
-      list.forEach(function (sec) { parts.push(btnHTML(sec)); });
-    }
-  });
-  const rest = secs.filter(function (sec) { return !seen[sec.id]; });
-  if (rest.length) {
-    parts.push('<div class="settings-nav-group">其他</div>');
-    rest.forEach(function (sec) { parts.push(btnHTML(sec)); });
-  }
-  nav.innerHTML = parts.join('');
-  const onNavClick = function (e) {
-    const gh = e.target && e.target.closest ? e.target.closest('[data-nav-group]') : null;
-    if (gh) {
-      const title = gh.getAttribute('data-nav-group');
-      const open = gh.getAttribute('aria-expanded') !== 'true';
-      gh.setAttribute('aria-expanded', open ? 'true' : 'false');
-      gh.textContent = BF.settingsUI._groupLabel(title, +(gh.getAttribute('data-nav-count') || 0), open);
-      nav.querySelectorAll('[data-nav-child="' + title.replace(/"/g, '\\"') + '"]').forEach(function (b) { b.hidden = !open; });
-      BF.settingsUI._setGroupOpen(title, open);
-      return;
-    }
-    const btn = e.target && e.target.closest ? e.target.closest('[data-nav-sec]') : null;
-    if (!btn) return;
-    BF.settingsUI.render({ detail: btn.getAttribute('data-nav-sec') });
-  };
-  nav.addEventListener('click', onNavClick);
-  nav.__navOnClick = onNavClick;
-};
-
-BF.settingsUI.render = function (opt) {
-  const b = document.getElementById('settings-body');
-  if (!b) return;
-  const all = !!(opt && opt.all);
-  let mode = (opt && opt.mode) || BF.settings.get('settingsLayout') || 'overview';
-  /* 全量渲染（打印/重置/插件聚焦）不进概览——直接展平全部控件 */
-  if (all) mode = (mode === 'overview' ? 'flat' : mode);
-  const detail = (opt && opt.detail) || null;
-  BF.settingsUI._renderMode = detail ? 'detail' : mode;
-  const secs = BF.settingsUI.sections || [];
-  /* 断开上一轮观察器：容器已重建，旧 target 全部失效，留着会泄漏并重复触发 */
-  if (BF.settingsUI._io) { try { BF.settingsUI._io.disconnect(); } catch (e) {} BF.settingsUI._io = null; }
-
-  const keepScroll = b.scrollTop;
-  b.innerHTML = '';
-  /* 重开/换布局/下钻都算「重新浏览」：搜索框与提示必须复位。
-     行上的收起态在挂回缓存节点时已逐行放开，这里若不清框面，
-     就会留下「框里还写着字号、41 行却全都在」这种自相矛盾的画面。
-     但「搜索命中分区 → 渲染该分区详情」同属一次输入动作，若也复位，
-     用户每敲一个字框就被清空、多字查询永远打不完整——这类下钻传 keepSearch:true
-     跳过复位（搜索框在 header、不在 b 内，跳过即原样保留输入与焦点）。 */
-  const keepSearch = !!(opt && opt.keepSearch);
-  if (!keepSearch) {
-    try {
-      const _si = document.getElementById('settings-search');
-      if (_si) _si.value = '';
-      const _sh = document.getElementById('settings-search-hint');
-      if (_sh) _sh.textContent = '';
-    } catch (e) {}
-  }
-  /* 子页下钻：只渲染单分区详情 + 返回；懒渲染/滚动监听/导航高亮都不适用 */
-  if (detail) {
-    const sec = secs.filter(function (x) { return x.id === detail; })[0];
-    if (sec) {
-      const back = document.createElement('button');
-      back.type = 'button'; back.className = 'settings-back'; back.setAttribute('aria-label', '返回设置');
-      back.innerHTML = '← 返回设置';
-      back.addEventListener('click', function () { BF.settingsUI.render({ mode: mode }); });
-      b.appendChild(back);
-      /* 外观类三分区合并入口：外观 / 界面口味 / 界面 共用这一页，用分段片切换。
-         三个分区仍各自渲染、各自缓存，只是不在概览与导航里单列。 */
-      if (detail === 'appearance' || detail === 'taste' || detail === 'experimental') {
-        const seg = document.createElement('div');
-        seg.className = 'settings-seg';
-        [['appearance', '外观'], ['taste', '界面口味'], ['experimental', '界面']].forEach(function (it) {
-          const sb = document.createElement('button');
-          sb.type = 'button';
-          sb.className = 'settings-seg__btn';
-          sb.setAttribute('data-detail-go', it[0]);
-          sb.setAttribute('aria-current', it[0] === detail ? 'true' : 'false');
-          sb.textContent = it[1];
-          sb.addEventListener('click', function () { BF.settingsUI.render({ detail: it[0] }); });
-          seg.appendChild(sb);
-        });
-        b.appendChild(seg);
-      }
-      const host = document.createElement('div');
-      try {
-        try { BF.settingsUI._curSec = sec.id; host.innerHTML = sec.render(); } finally { BF.settingsUI._curSec = null; }
-        const node = host.firstElementChild;
-        if (node) { host.innerHTML = ''; host.appendChild(node); }
-        host.setAttribute('data-sec-host', sec.id);
-        try { BF.settingsUI._resetFlush(host, sec.id); } catch (e) {}
-        try { BF.settingsUI._putCache(sec.id, host.firstElementChild); } catch (e) {}
-        try { _collectKeys(host, sec.id); } catch (e) {}
-        /* 统一阅读设置面板：第三层下钻到 readPanel 分区时，把唯一组件挂进容器并绑定事件。
-           只在 detail==='readPanel' 时触发，其余分区零影响。 */
-        if (detail === 'readPanel') { try { const m = host.querySelector('[data-rp-mount]'); if (m) BF.readPanel.mount(m); } catch (e) {} }
-        try { BF.settingsUI.clampAllNumInputs(host); } catch (e) {}
-        try { BF.app.sel.scan(host); } catch (e) {}
-      } catch (e) { BF.err.report('settings.detail:' + detail, e); }
-      b.appendChild(host);
-    }
-    BF.settingsUI._renderNav(detail);
-    b.scrollTop = 0;
-    return;
-  }
-  /* 概览模式：每区一张摘要卡，点「进入」下钻单分区；不再一次性铺开全部控件 */
-  if (mode === 'overview') {
-    const wrap = document.createElement('div');
-    wrap.className = 'settings-overview';
-    const secs = BF.settingsUI._navSections();
-    const byId = {};
-    secs.forEach(function (sec) { byId[sec.id] = sec; });
-    const seen = {};
-    const makeCard = function (sec) {
-      seen[sec.id] = 1;
-      const card = document.createElement('div');
-      card.className = 'settings-card';
-      card.setAttribute('data-open-sec', sec.id);
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      const title = BF.settingsUI.TITLES[sec.id] || sec.id;
-      const sum = BF.settingsUI._shortSum(BF.settingsUI.summary ? BF.settingsUI.summary(sec.id) : '');
-      card.innerHTML = '<div class="settings-card__main"><div class="settings-card__title">' + BF.dom.esc(title) + '</div>' +
-        (sum ? '<div class="settings-card__summary">' + BF.dom.esc(sum) + '</div>' : '') + '</div>' +
-        '<span class="settings-card__go">进入 →</span>';
-      const go = function () { BF.settingsUI.render({ detail: sec.id }); };
-      card.addEventListener('click', go);
-      card.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
-      return card;
-    };
-    const makeGroup = function (title, list, collapsed) {
-      if (!list.length) return;
-      const grp = document.createElement('div');
-      grp.className = 'settings-group';
-      const grid = document.createElement('div');
-      grid.className = 'settings-card-grid';
-      list.forEach(function (sec) { grid.appendChild(makeCard(sec)); });
-      if (collapsed) {
-        /* 高级组：标题是按钮，默认收起，展开状态跨会话记住（UI_EXPAND 瞬态键） */
-        const open = BF.settingsUI._groupOpen(title, false);
-        const ht = document.createElement('button');
-        ht.type = 'button';
-        ht.className = 'subgroup-title settings-group__head';
-        ht.setAttribute('aria-expanded', open ? 'true' : 'false');
-        ht.textContent = BF.settingsUI._groupLabel(title, list.length, open);
-        grid.hidden = !open;
-        ht.addEventListener('click', function () {
-          const next = grid.hidden;
-          grid.hidden = !next;
-          ht.setAttribute('aria-expanded', next ? 'true' : 'false');
-          ht.textContent = BF.settingsUI._groupLabel(title, list.length, next);
-          BF.settingsUI._setGroupOpen(title, next);
-        });
-        grp.appendChild(ht);
-      } else {
-        const ht = document.createElement('div');
-        ht.className = 'subgroup-title';
-        ht.textContent = title;
-        grp.appendChild(ht);
-      }
-      grp.appendChild(grid);
-      wrap.appendChild(grp);
-    };
-    (BF.settingsUI.GROUPS || []).forEach(function (g) {
-      makeGroup(g.title, (g.secs || []).map(function (id) { return byId[id]; }).filter(Boolean), !!g.collapsed);
-    });
-    makeGroup('其他', secs.filter(function (sec) { return !seen[sec.id]; }), false);
-    b.appendChild(wrap);
-    BF.settingsUI._renderNav(null);
-    b.scrollTop = 0;
-    return;
-  }
-  const canIO = !all && typeof IntersectionObserver === 'function';
-  /* 场景预设置于设置面板顶部（单个下拉：一次选择改一组排版，省去逐项调参） */
-  const sc = document.createElement('div');
-  sc.innerHTML = BF.scene.html();
-  const sceneSel = sc.querySelector('[data-scene-select]');
-  if (sceneSel) {
-    sceneSel.addEventListener('change', function () {
-      const name = sceneSel.value;
-      if (!name) return;
-      BF.scene.apply(name);
-      /* 复位到占位，方便下次再选同一个场景；随后重建会重挂本节点，这里先置空保险 */
-      sceneSel.value = '';
-      /* 选场景原触发十区全量重建（丢滚动）；改局部重建受影响分区，
-         仿插件区 _refresh 先验：rerender 不中才回落全量。 */
-      let ok = false;
-      try { ok = !!(BF.settingsUI.rerender && BF.settingsUI.rerender('appearance')); } catch (e) {}
-      try { BF.settingsUI.rerender && BF.settingsUI.rerender('reading'); } catch (e) {}
-      if (!ok) BF.settingsUI.render();
-    });
-  }
-  b.appendChild(sc);
-
-  const build = function (host, sec) {
-    try {
-      try { BF.settingsUI._curSec = sec.id; host.innerHTML = sec.render(); } finally { BF.settingsUI._curSec = null; }
-      const node = host.firstElementChild;
-      if (node) { host.innerHTML = ''; host.appendChild(node); }
-      /* 真实内容已就位：撤掉占位标记，否则统计与二次加载都会误判 */
-      host.classList.remove('set-sec-placeholder');
-      host.removeAttribute('data-sec');
-      /* 保留分区身份：懒渲染构建后 data-sec 被撤掉，就地重渲染（rerender）需要靠它定位 */
-      host.setAttribute('data-sec-host', sec.id);
-      try { BF.settingsUI._resetFlush(host, sec.id); } catch (e) {}
-      /* 缓存已渲染分区节点，下次 open 未脏则直接复用，跳过 sec.render() 重建 */
-      try { BF.settingsUI._putCache(sec.id, node); } catch (e) {}
-      try { _collectKeys(node, sec.id); } catch (e) {}
-      try { BF.settingsUI.clampAllNumInputs(host); } catch (e) {}
-      /* 自绘下拉：分区是懒渲染的（滚动到才 build），所以扫描必须挂在 build 里，
-         否则首屏之外的 select 永远不会被接管。放在分区事件绑定之后，
-         因为 bind 可能往 DOM 里追加节点。 */
-      try { BF.app.sel.scan(host); } catch (e) { BF.err.report('sel.scan:' + sec.id, e); }
-      if (host.querySelector('[data-alloc-usage]')) { try { BF.settingsUI._fillAllocUsage(); } catch (e) {} }
-      if (host.querySelector('[data-sp-rows]')) { try { BF.settingsUI._fillStoragePanel(); } catch (e) {} }
-      /* 打开数据页时静默尝试恢复上次绑定的根目录（权限已过期就自动回落内置，不打扰用户）。 */
-      if (host.querySelector('[data-root-pick]') && BF.fsync && BF.fsync.restoreRootHandle) {
-        Promise.resolve(BF.fsync.restoreRootHandle()).then(function (r) { if (r) { try { BF.settingsUI._fillStoragePanel(); } catch (e) {} } }).catch(function () {});
-      }
-    } catch (e) { BF.err.report('settings.render:' + sec.id, e); }
-  };
-
-  let io = null;
-  /* 兜底扫描：IO 只在元素「进入」视口时回调，拖动滚动条一次跳过整段时
-     中间分区会被永久跳过、留下空白占位。这里用几何位置补齐：
-     任何落在 [视口上-1屏, 视口下+1屏] 的占位都立即构建。 */
-  const sweep = function () {
-    const ph = b.querySelectorAll('.set-sec-placeholder');
-    if (!ph.length) return;
-    const box = b.getBoundingClientRect();
-    const pad = box.height * BF.CONFIG.SETTINGS_SCROLL_PAD;
-    for (let k = 0; k < ph.length; k++) {
-      const h = ph[k];
-      const r = h.getBoundingClientRect();
-      if (r.bottom < box.top - pad || r.top > box.bottom + pad) continue;
-      const s = BF.settingsUI.sections.filter(function (x) { return x.id === h.getAttribute('data-sec'); })[0];
-      if (s) { if (io) io.unobserve(h); build(h, s); }
-    }
-  };
-  const onScroll = function () { BF.timers.rafFallthru(function () { return b.__secSweepRaf; }, function (v) { b.__secSweepRaf = v; }, function () { sweep(); if (BF.settingsUI._markCurrent) BF.settingsUI._markCurrent(); }); };
-  /* #settings-body 是常驻节点，scroll 监听不会随 innerHTML 重建而消失；
-     每次 render 都会产生新的 onScroll 闭包，必须先解掉旧的，否则监听器会线性堆积。 */
-  if (b.__secOnScroll) b.removeEventListener('scroll', b.__secOnScroll);
-  b.__secOnScroll = null;
-  if (canIO) { b.addEventListener('scroll', onScroll, { passive: true }); b.__secOnScroll = onScroll; }
-
-  for (let i = 0; i < secs.length; i++) {
-    const sec = secs[i];
-    /* 未脏的已缓存分区直接复用节点，跳过 sec.render() 重建（性能优化，正确性由脏标记保证） */
-    const _cached = BF.settingsUI._cacheable(sec.id) ? BF.settingsUI._cache[sec.id] : null;
-    const _dirty = !!(BF.settingsUI._dirty && BF.settingsUI._dirty[sec.id]);
-    if (_cached && !_dirty) {
-      const host = document.createElement('div');
-      host.appendChild(_cached);
-      /* 缓存节点会把上一轮的搜索收起态一起带回来（.is-filtered 是挂在行上的 class，
-         面板关掉不会自己复原）⇒ 挂回时必须逐行放开，否则「搜过再开」看着像分区空了。 */
-      host.querySelectorAll('.is-filtered').forEach(function (n) { n.classList.remove('is-filtered'); });
-      host.classList.remove('set-sec-placeholder');
-      host.removeAttribute('data-sec');
-      host.setAttribute('data-sec-host', sec.id);
-      b.appendChild(host);
-      continue;
-    }
-    const host = document.createElement('div');
-    if (canIO && i >= BF.settingsUI.LAZY_FROM) {
-      /* 占位：只出一行标题 + 提示，真实 DOM 等滚动到附近再建 */
-      const title = BF.settingsUI.TITLES[sec.id] || sec.id;
-      host.className = 'set-sec-placeholder';
-      host.setAttribute('data-sec', sec.id);
-      host.innerHTML = '<div class="settings-section" style="margin-bottom:16px;opacity:.55">' +
-        '<h4 style="font-size:14px;margin-bottom:6px;color:var(--text-dim)">' + BF.dom.esc(title) + '</h4>' +
-        '<div class="u-meta-11" >向下滚动加载本节…</div></div>';
-      b.appendChild(host);
-      if (!io) {
-        io = new IntersectionObserver(function (ents) {
-          ents.forEach(function (en) {
-            if (!en.isIntersecting) return;
-            const h = en.target;
-            io.unobserve(h);
-            const s = BF.settingsUI.sections.filter(function (x) { return x.id === h.getAttribute('data-sec'); })[0];
-            if (s) build(h, s);
-          });
-        /* rootMargin 用百分比（相对 root 高度）预加载上下各一屏多，
-           快速滚动/锚点跳转时几乎无感；仍跳过的分区由 sweep 补齐。 */
-        }, { root: b, rootMargin: (BF.CONFIG.SETTINGS_SCROLL_PAD * 100) + '% 0px' });
-      }
-      io.observe(host);
-      continue;
-    }
-    build(host, sec);
-    b.appendChild(host);
-  }
-  BF.settingsUI._io = io;
-  BF.settingsUI._sweep = sweep;
-  /* ===== 左侧分区导航 =====
-     文案与占位符完全一致（同一份 TITLES），不另造映射。
-     跳转**不另写一套 build 逻辑**：只改 scrollTop，让既有的 IO / sweep
-     按原有路径把占位构建掉。若直接调 build() 绕过 IO，就会出现
-     「导航点得动、但占位没被清理」以及 IO 仍在 observe 一个已建节点的双重状态。 */
-  const nav = document.getElementById('settings-nav');
-  if (nav) {
-    /* 清掉 detail 视图 _renderNav(detail) 留下的 display:none —— 否则从子页详情切回
-       flat/平铺时左侧导航会被永久隐藏（nav 是常驻节点，flat 路径的重建不碰 style.display）。 */
-    nav.style.display = '';
-    nav.innerHTML = BF.settingsUI._navSections().map(function (sec, i) {
-      const t = BF.settingsUI.TITLES[sec.id] || sec.id;
-      return '<button type="button" data-nav-sec="' + BF.dom.esc(sec.id) + '" aria-current="' + (i === 0) + '">' + BF.dom.esc(t) + '</button>';
-    }).join('');
-    /* #settings-nav 是**常驻节点**（不像 #settings-body 会被 innerHTML 清空），
-       每轮 render 都会产生新的 onNavClick 闭包。必须先解掉旧的，否则监听器会随
-       render 线性堆积：面板有 10 个分区时一次点击本应只写 10 次 aria-current，
-       积了几轮 render 后会成倍触发。与下面 __secOnScroll 的处理同源。 */
-    if (nav.__navOnClick) nav.removeEventListener('click', nav.__navOnClick);
-    nav.__navOnClick = null;
-    const onNavClick = function (e) {
-      const btn = e.target && e.target.closest ? e.target.closest('[data-nav-sec]') : null;
-      if (!btn) return;
-      const id = btn.getAttribute('data-nav-sec');
-      /* 占位未构建时它仍带 data-sec，构建后改挂 data-sec-host —— 两种都要认 */
-      const host = b.querySelector('[data-sec="' + id + '"]') || b.querySelector('[data-sec-host="' + id + '"]');
-      if (!host) return;
-      b.scrollTop = host.offsetTop - b.offsetTop;
-      markNav(id);
-      /* 跳转后立刻扫一次：此刻目标已进入视口，IO 回调可能还没派发，
-         由几何兜底先把占位建出来，用户不会看到「滚过去了却还是占位符」。 */
-      sweep();
-      /* 未被 sweep 命中的（如恰在 rootMargin 边缘）再交给 IO：重置 scrollTop
-         会产生一次同位置赋值事件，浏览器通常不再触发 scroll，故这里主动补扫 +
-         让 IO 的 rootMargin 预加载在下一帧继续生效。 */
-      requestAnimationFrame(function () { sweep(); markCurrent(); });
-    };
-    nav.addEventListener('click', onNavClick);
-    nav.__navOnClick = onNavClick;
-  }
-  /* 以视口顶判定「当前分区」：取最后一个已越过视口上沿的分区 —— 与人眼扫读一致。
-     id→锚点映射只用一次 querySelectorAll 建（逐帧每分区 2 次 querySelector 太贵），
-     aria-current 只在当前分区真的变了才重写，不每帧全钮回写。 */
-  let _lastMark = null;
-  const markCurrent = function () {
-    if (!nav) return;
-    const box = b.getBoundingClientRect();
-    const line = box.top + 8;
-    const anchors = {};
-    b.querySelectorAll('[data-sec],[data-sec-host]').forEach(function (el) {
-      const id = el.getAttribute('data-sec') || el.getAttribute('data-sec-host');
-      if (!(id in anchors)) anchors[id] = el;
-    });
-    let cur = secs.length ? secs[0].id : '';
-    for (let i = 0; i < secs.length; i++) {
-      const h = anchors[secs[i].id];
-      if (!h) continue;
-      if (h.getBoundingClientRect().top <= line) cur = secs[i].id;
-    }
-    if (cur === _lastMark) return;
-    _lastMark = cur;
-    markNav(cur);
-  };
-  const markNav = function (id) {
-    if (!nav) return;
-    nav.querySelectorAll('[data-nav-sec]').forEach(function (x) {
-      x.setAttribute('aria-current', x.getAttribute('data-nav-sec') === id ? 'true' : 'false');
-    });
-  };
-  /* 保持滚动位置是重渲染的默认行为，不是懒渲染分支的专利：
-     用户正停在某个分区里改设置，整块重渲染（重置默认、快捷键区改键）
-     不能把人弹回顶部，所有重渲染路径都要还原 scrollTop。 */
-  b.scrollTop = keepScroll;
-  /* 首帧后再扫一次：面板刚打开时容器尺寸才稳定，此刻视口内的占位应立即成为真实内容 */
-  if (canIO) requestAnimationFrame(sweep);
-  /* 把 markCurrent 挂到模块上，供上面 onScroll 调用（闭包内定义、
-     但 onScroll 在其之后才被执行，这里显式挂一次即可）。 */
-  BF.settingsUI._markCurrent = markCurrent;
-  if (markCurrent) requestAnimationFrame(function () { markCurrent(); });
-};
-/* 强制全量渲染（重置设置后、页面打印、自动化测试断言 DOM 时用） */
-BF.settingsUI.renderAll = function () { BF.settingsUI.render({ all: true }); };
-/* 就地重渲染单个分区：分区已构建过就只换这一块的 innerHTML，不动其余分区，
-   因此懒渲染的其余占位不会被推回占位状态（点插件筛选标签时必需）。
-   返回 true=已就地重建；false=该分区尚未构建，交给调用方决定是否全量 render。 */
-BF.settingsUI.rerender = function (secId) {
-  const b = document.getElementById('settings-body');
-  if (!b) return false;
-  const host = b.querySelector('[data-sec-host="' + secId + '"]');
-  if (!host) return false;
-  const sec = (BF.settingsUI.sections || []).filter(function (x) { return x.id === secId; })[0];
-  if (!sec) return false;
+BF.settingsUI._row = function (label, inner) {
+  const row = '<div class="setting-row" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">' +
+    '<label style="flex:0 0 132px;font-size:13px;color:var(--text-dim);line-height:1.4">' + label + '</label>' +
+    '<div style="flex:1;display:flex;align-items:center;gap:6px">' + inner + '</div></div>';
+  /* 分组恢复默认：累计本行的 data-set* 键，满一组吐一条恢复按钮 */
   try {
-    try { BF.settingsUI._curSec = secId; host.innerHTML = sec.render(); } finally { BF.settingsUI._curSec = null; }
-    const node = host.firstElementChild;
-    if (node) { host.innerHTML = ''; host.appendChild(node); }
-    /* 就地重渲染后同步更新缓存与 key 映射，避免下次 open 复用陈旧的缓存节点 */
-    try { BF.settingsUI._resetFlush(host, secId); } catch (e) {}
-    try { BF.settingsUI._putCache(secId, node); } catch (e) {}
-    try { _collectKeys(node, secId); } catch (e) {}
-    try { BF.settingsUI.clampAllNumInputs(host); } catch (e) {}
-    /* 与 build() 对齐：innerHTML 重建出来的是全新 <select> 节点，__bf 标记随之消失。
-       不重新接管 = 露出原生控件，而且 .bf-sel-native 那套隐藏样式也没了——
-       切一次「外观模式」就会有 3 个下拉退回原生态（外观 / 主题 / 强调色）。 */
-    try { BF.app.sel.scan(host); } catch (e) { BF.err.report('sel.scan:rerender:' + secId, e); }
-  } catch (e) { BF.err.report('settings.rerender:' + secId, e); return false; }
-  return true;
+    const sec = BF.settingsUI._curSec;
+    if (sec && !BF.settingsUI._RESET_SKIP[sec]) {
+      const buf = BF.settingsUI._resetBuf;
+      if (buf.sec !== sec) { buf.sec = sec; buf.n = 0; buf.keys = []; }
+      const ms = String(inner).match(/data-set(?:-num|-step|-text)?="[^"]+"/g);
+      if (ms && ms.length) {
+        ms.forEach(function (a) { const k = a.slice(a.indexOf('"') + 1, -1); if (buf.keys.indexOf(k) < 0) buf.keys.push(k); });
+        if (++buf.n >= BF.settingsUI._RESET_EVERY) {
+          const html = BF.settingsUI._resetRowHtml(buf.keys.slice());
+          buf.n = 0; buf.keys = [];
+          return row + html;
+        }
+      }
+    }
+  } catch (e) {}
+  return row;
 };
-BF.settingsUI.open = function (secId) {
-  BF.sheet.open('settings', { render: function () {
-    BF.settingsUI.render(secId ? { detail: secId } : undefined);
-  } });
-  /* 健康灯刷新：不传 force ⇒ 只看本地事实与上次结论，不联网
-     （联网探测改到语音区的「测一次连接」按钮上） */
-  try { BF.tts.stab.probeAll(); } catch (e) {}
-  BF.settingsUI._wireSearch();
-  /* R3-B：每次打开都复位搜索空态——#settings-body 是常驻节点，若上次关闭时停留在「无匹配」
-     空态（body.hidden=true），不复位会让重开的设置页整片空白。 */
-  BF.settingsUI._clearSearchEmpty();
-  /* 分区定位：传入 secId 时滚动到对应分区并闪光提示（定位实现抽进 _jumpToSec，
-     与搜索框共用同一处），用户不必自己往下翻找具体项。 */
-  if (secId) BF.settingsUI._jumpToSec(secId);
+/* T2 强调色：四色块即点即换。仍是同一份 accent 键与四色合法值——只在外观上把
+   下拉换成色块，写入/对账/热加载链路一行不改。regEnum 在这里显式登记（原先由
+   _sel 顺手做，换成色块后没有原生 select 触发，故移到这里，杜绝写入侧失去校验）。 */
+BF.settingsUI._accentSwatches = function () {
+  const opts = [['red', '朱砂'], ['amber', '赭黄'], ['green', '松绿'], ['blue', '黛蓝']];
+  try { BF.settings.regEnum('accent', opts); } catch (e) {}
+  const cur = String(BF.settings.get('accent') || 'red');
+  return '<span class="accent-dots" role="group" aria-label="强调色">' + opts.map(function (o) {
+    return '<button type="button" class="accent-dot" data-accent="' + o[0] + '" title="' + o[1] + '" aria-label="强调色：' + o[1] + '" aria-pressed="' + (cur === o[0]) + '"></button>';
+  }).join('') + '</span>';
 };
-/* 分区定位：懒渲染分区（占位带 data-sec）滚到占位即由 IO/sweep 就地构建；
-   已构建分区（data-sec-host）直接滚动。高亮走内联 style（不新增 CSS 规则——
-   结构完整性防线承诺 CSS 逐字节未改，视觉反馈由 JS 内联样式承担，1.6s 后还原）。 */
-BF.settingsUI._jumpToSec = function (secId) {
-  if (!secId) return;
-  setTimeout(function () {
-    try {
-      const b = document.getElementById('settings-body');
-      if (!b) return;
-      const host = b.querySelector('[data-sec-host="' + secId + '"]') || b.querySelector('[data-sec="' + secId + '"]');
-      if (!host) return;
-      host.scrollIntoView({ block: 'start' });
-      const _o = host.style.outline, _bg = host.style.background;
-      host.style.outline = '2px solid var(--accent)';
-      host.style.background = 'var(--bg-input)';
-      setTimeout(function () { host.style.outline = _o; host.style.background = _bg; }, 1600);
-    } catch (e) {}
-  }, 60);
+BF.settingsUI._sel = function (name, opts) {
+  /* 顺手把这一档的合法值登记给写入侧（BF.settings.set 用它拒掉名单外的值）。
+     名单来自这里渲染的选项本身，不另建一份枚举表——两份列表迟早会漂。
+     登记时机是「这一行被画过之后」：没打开过的分区不校验，等价于今日行为，不会误拒。 */
+  try { BF.settings.regEnum(name, opts); } catch (e) {}
+  const cur = BF.settings.get(name);
+  return '<select class="select u-grow" data-set="' + name + '" >' +
+    opts.map(function (o) {
+      return '<option value="' + BF.dom.escAttr(o[0]) + '"' + (cur === o[0] || String(cur) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
 };
-/* 设置项搜索：从各分区渲染结果抽 <label> 文本建 label→分区 id 索引（DOMParser 解码，
-   构建与消费保持一致），输入即定位到首个命中的分区。索引一次构建终身复用。 */
-BF.settingsUI._buildSetIndex = function () {
-  if (BF.settingsUI._setIndex) return;
-  const idx = [], secMap = {}, seen = new Set();
-  (BF.settingsUI.sections || []).forEach(function (sec) {
-    try {
-      const html = sec.render ? sec.render() : '';
-      const _doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
-      _doc.querySelectorAll('label').forEach(function (lbl) {
-        const l = (lbl.textContent || '').trim();
-        if (!l) return;
-        if (!seen.has(l)) { seen.add(l); idx.push(l); secMap[l] = sec.id; }
-      });
-    } catch (e) {}
-  });
-  BF.settingsUI._setIndex = idx;
-  /* 小写形与索引同步预生成一次——每次按键都对全标签现算 toLowerCase 会拖慢输入 */
-  BF.settingsUI._setIndexLow = idx.map(function (l) { return l.toLowerCase(); });
-  BF.settingsUI._setSec = secMap;
-};
-/* R3-B：设置搜索无匹配时把内容区整体替换为空态卡（图标 + 文案 + 清除按钮）；
-   有匹配 / 空查询时恢复内容区。设置行本体 DOM 不动，只切 #settings-body 与空态卡的 hidden
-   （全局 [hidden]{display:none!important} 兜底，结构完整性防线承诺 CSS 逐字节未改）。 */
-BF.settingsUI._setSearchEmpty = function (q) {
-  const body = document.getElementById('settings-body');
-  const empty = document.getElementById('settings-search-empty');
-  if (body) body.hidden = true;
-  if (empty) {
-    const qs = document.getElementById('settings-search-empty-q');
-    if (qs) qs.textContent = q || '';
-    const ic = document.getElementById('settings-search-empty-ic');
-    if (ic && !ic.firstChild && BF.dom.ic) ic.innerHTML = BF.dom.ic('find') || '';
-    empty.hidden = false;
+/* 分组平铺模式（settingsLayout='grouped'）下的子分组包裹：
+   仅在该模式吐出 <h5> 子标题，把同区控件归并到语义组；
+   其余模式原样返回，保持「原平铺」行为不变。不改 key 名与 data-set 绑定。 */
+BF.settingsUI._sub = function (title, rows) {
+  if (BF.settingsUI._renderMode === 'grouped') {
+    return '<div class="settings-subgroup"><div class="subgroup-title">' + BF.dom.esc(title) + '</div>' + rows + '</div>';
   }
+  return rows;
 };
-BF.settingsUI._clearSearchEmpty = function () {
-  const body = document.getElementById('settings-body');
-  const empty = document.getElementById('settings-search-empty');
-  if (body) body.hidden = false;
-  if (empty) empty.hidden = true;
+/* TTS 折叠分组（从分支合并）：引擎专属行包一层可点击折叠卡片，
+   折叠态走 hidden/aria-expanded，不重建不丢焦点；defaultOpen 默认展开「引擎与策略」。 */
+BF.settingsUI._ttsCgroup = function (title, rows, opts) {
+  opts = opts || {};
+  var key = opts.group || '';
+  var note = opts.note || '';
+  var defOpen = opts.open ? 'true' : 'false';
+  var defHidden = opts.open ? '' : 'hidden';
+  var dataGroup = key ? ' data-tts-group="' + BF.dom.escAttr(key) + '"' : '';
+  var defOpenAttr = opts.open ? ' data-tts-default-open="1"' : '';
+  return '<div class="tts-cgroup"' + dataGroup + defOpenAttr + '>' +
+    '<div class="tts-cgroup__head" role="button" tabindex="0" aria-expanded="' + defOpen + '">' +
+    '<span class="tts-cgroup__caret">▶</span>' +
+    '<span class="tts-cgroup__title">' + BF.dom.esc(title) + '</span>' +
+    (note ? '<span class="tts-cgroup__note">' + BF.dom.esc(note) + '</span>' : '') +
+    '</div>' +
+    '<div class="tts-cgroup__body"' + (defHidden ? ' ' + defHidden : '') + '>' + rows + '</div>' +
+    '</div>';
 };
-BF.settingsUI._wireSearch = function () {
-  const input = document.getElementById('settings-search');
-  if (!input || input._searchWired) return;
-  input._searchWired = true;
-  const hint = document.getElementById('settings-search-hint');
-  /* 把「按 k 过滤 + 切空态」抽成 apply：input 监听与「清除搜索」按钮共用同一份，
-     避免清除走另一套逻辑导致状态不一致。 */
-  const apply = function (k) {
-    BF.settingsUI._buildSetIndex();
-    /* 先算命中，再决定要不要跳分区：空查询也必须走完下面的还原路径，
-       否则上一轮收起来的行永远回不来（早退是这条最容易犯的错）。 */
-    /* 先按设置项标签命中，命不中再按分区中文名命中 */
-    let secId = null;
-    for (let i = 0; i < BF.settingsUI._setIndexLow.length; i++) {
-      if (BF.settingsUI._setIndexLow[i].includes(k)) { secId = BF.settingsUI._setSec[BF.settingsUI._setIndex[i]]; break; }
-    }
-    if (!secId) {
-      const T = BF.settingsUI.TITLES || {};
-      (BF.settingsUI.sections || []).forEach(function (sec) { if (!secId && (T[sec.id] || '').toLowerCase().includes(k)) secId = sec.id; });
-    }
-    /* 概览模式下：命中即下钻到该分区详情，空查询还原（概览无 .setting-row，不走下方行过滤） */
-    if (BF.settingsUI._renderMode === 'overview') {
-      if (secId) BF.settingsUI.render({ detail: secId, keepSearch: true });
-      /* 无匹配：内容区替为空态卡，header 小提示降为空白（不再重复报「无匹配项」）。
-         k 是已小写化的查询，用它显示「没有匹配“xxx”」，避免空态引号里空白。 */
-      if (k && !secId) { BF.settingsUI._setSearchEmpty(k); }
-      else { BF.settingsUI._clearSearchEmpty(); }
-      if (hint) hint.textContent = k ? (secId ? '进入：' + ((BF.settingsUI.TITLES && BF.settingsUI.TITLES[secId]) || secId) : '') : '';
-      return;
-    }
-    /* 过滤本身：只跳不筛 = 报告「已定位」而 34 行设置一行都没少，用户只会认为搜索是坏的。
-       按行的可见文本判命中，命不中的挂 class 收起（写在 CSS 里，不往行上塞内联样式）。
-       空查询必须把每一行都放回来。 */
-    /* F-01：命中分区必须先【同步】渲染出来，再对它的行计数。
-       _jumpToSec 内部是 setTimeout(…,0)，跳转发生在下一个 tick；
-       原先「先数当前屏、后跳转」在命中项位于别的分区时 hits 恒 0，
-       用户就看到「没有匹配」的假空态。overview 分支早有这一步，detail 分支补上。 */
-    if (secId) BF.settingsUI.render({ detail: secId, keepSearch: true });
-    const rows = Array.prototype.slice.call(document.querySelectorAll('.settings-section .setting-row'));
-    let hits = 0;
-    rows.forEach(function (row) {
-      const on = !k || String(row.textContent || '').toLowerCase().indexOf(k) >= 0;
-      row.classList.toggle('is-filtered', !on);
-      if (on) hits++;
-    });
-    if (secId) BF.settingsUI._jumpToSec(secId);
-    /* R3-B：无匹配 → 内容区替为空态卡、header 小提示降空白；有匹配 → 恢复内容区并报告命中数。 */
-    if (k && hits === 0) { BF.settingsUI._setSearchEmpty(k); if (hint) hint.textContent = ''; }
-    else { BF.settingsUI._clearSearchEmpty(); if (hint) hint.textContent = k ? '命中 ' + hits + ' 项' : ''; }
-  };
-  input.addEventListener('input', function () {
-    try { apply((input.value || '').trim().toLowerCase()); } catch (e) { if (hint) hint.textContent = ''; }
-  });
-  /* 「清除搜索」按钮：清空输入框并复位（程序改 value 不触发 input 事件，必须手动 apply('')）。 */
-  const clr = document.getElementById('settings-search-empty-clear');
-  if (clr && !clr._clearWired) {
-    clr._clearWired = true;
-    clr.addEventListener('click', function () {
-      input.value = '';
-      try { apply(''); } catch (e) {}
-      try { input.focus(); } catch (e) {}
-    });
-  }
-};
-/* 顶栏齿轮 / 微读栏 / 更多菜单点「设置」是再点一次收起；
-   带 secId 的调用（搜索设置项、运维台里的「直达设置开关」）是导航，仍走 open()。 */
-BF.settingsUI.toggle = function () {
-  if (BF.sheet.closable('settings')) { BF.sheet.close('settings'); return false; }
-  BF.settingsUI.open(); return true;   /* open() 里那记按需健康探针不能绕掉 */
-};
-BF.settingsUI.close = function () { BF.sheet.close('settings'); };
 
+/* 「＋更多」就地折叠：每区默认只露高频项，长尾收进 <details class="bf-fold">。
+   复用现成的 .bf-fold（零新增内联样式，内联 style 棘轮只剩 1 个余量）。
+   data-set 绑定不变、改设置/恢复默认/自动化测试照常工作；展开态由浏览器 <details> 记住。
+   summaryHint：折叠标题上带一句"当前值摘要"，让用户不展开也知道里面有什么。 */
+BF.settingsUI._moreFold = function (label, rows, hint) {
+  return '<details class="bf-fold set-more-fold"><summary>' + BF.dom.esc(label) +
+    (hint ? '<span class="taste-note">' + BF.dom.esc(hint) + '</span>' : '') +
+    '</summary>' + rows + '</details>';
+};
+
+/* 背景氛围的真实状态行。抽成函数而不是内联进 register：
+   渲染时用它生成，改设置时用它就地替换 —— 两处共用一份逻辑，
+   不会出现「初次渲染显示已暂停、改完设置却显示运行中」这种漂移。 */
+BF.settingsUI._ambRowHtml = function () {
+  if (!BF.amb || !BF.amb.describe) return '';
+  const amb = BF.amb.describe();
+  if (amb.kind === 'none') {
+    return '<div class="set-amb" data-amb-row style="padding:2px 0 8px calc(148px + var(--sp-4));font-size:12px;color:var(--text-weak)">背景动画已关闭</div>';
+  }
+  return '<div class="set-amb" data-amb-row style="display:flex;align-items:center;gap:6px;padding:2px 0 8px calc(148px + var(--sp-4));font-size:12px;color:'
+    + (amb.on ? 'var(--text-weak)' : 'var(--warning-ink)') + '">' +
+    '<span style="width:6px;height:6px;border-radius:50%;flex-shrink:0;background:'
+    + (amb.on ? 'var(--success)' : 'var(--warning)') + '"></span>' +
+    (amb.on ? '「' + BF.dom.esc(amb.label) + '」正在运行' : '「' + BF.dom.esc(amb.label) + '」已暂停 · ' + BF.dom.esc(amb.reason)) +
+    '</div>';
+};
+/* 主题 ∪ 外观模式合并为单键：一个键不可能自相矛盾，无需跨轴让位提示。 */
+BF.settingsUI.refreshAmbRow = function () {
+  const old = document.querySelector('[data-amb-row]');
+  if (!old) return;
+  const holder = document.createElement('div');
+  holder.innerHTML = BF.settingsUI._ambRowHtml();
+  const fresh = holder.firstElementChild;
+  if (fresh) old.parentNode.replaceChild(fresh, old);
+};
+/* 就地校正下拉框的显示值：设置互斥规则改了「另一个框」的值时，
+   只改这个框的值并同步自绘触发器，不重建分区。 */
+BF.settingsUI.syncValues = function (keys) {
+  (keys || []).forEach(function (k) {
+    const els = document.querySelectorAll('#settings-body select[data-set="' + k + '"]');
+    for (let i = 0; i < els.length; i++) {
+      const cur = String(BF.settings.get(k));
+      if (els[i].value === cur) continue;
+      els[i].value = cur;
+      try { BF.app.sel.sync(els[i]); } catch (e) {}
+    }
+  });
+};
+
+BF.settingsUI.register('appearance', 1, function () {
+  /* 外观 = 调色层：明暗/色板、强调色这类高频项直接露出；低频调色项收进「＋更多」。
+     换骨架项（黑白简约/曲径/A线/界面方案）迁到「界面」分区，语义归位。
+     背景氛围真实状态行的说明：下拉框只反映「设置里选了什么」，而 BF.amb.blocked
+     还有 4 个外部条件会让它静默不生效——这一行把原因写出来，避免误以为选错。 */
+  const more =
+    BF.settingsUI._row('设置页布局', BF.settingsUI._sel('settingsLayout', [['overview', '概览下钻（默认 · 每区一张摘要卡，点进再改）'], ['grouped', '分组平铺（同区分组，控件仍全展开）'], ['flat', '原平铺（全部控件一次铺开）']])) +
+    BF.settingsUI._row('亮度', '<span class="u-meta-11-fixed" >60</span><input class="u-grow" type="range" min="60" max="140" step="5" value="' + (BF.settings.get('brightness') || 100) + '" data-set-num="brightness" /><span class="u-meta-11-fixed" >140</span>') +
+    BF.settingsUI._row('夜间自动', BF.settingsUI._sel('autoTheme', [['true', '开启（19:00–06:00 深色）'], ['false', '关闭']])) +
+    BF.settingsUI._row('减少动效', BF.settingsUI._sel('reduceMotion', [['true', '开启'], ['false', '关闭']])) +
+    BF.settingsUI._row('背景氛围', BF.settingsUI._sel('bgAnim', [['none', '关闭'], ['mist', '薄雾'], ['aurora', '极光'], ['ember', '余烬']])) +
+    BF.settingsUI._ambRowHtml() +
+    BF.settingsUI._row('书架密度', BF.settingsUI._sel('shelfDensity', [['compact', '紧凑'], ['normal', '标准'], ['comfortable', '宽松']])) +
+    BF.settingsUI._row('隐藏底部标签栏<br/><span class="taste-note">关掉后四页底部导航栏收起，页面切换与数据不受影响；恢复走顶栏齿轮「设置」或终端 settings hideTabBar false</span>',
+      BF.settingsUI._sel('hideTabBar', [['false', '关闭'], ['true', '开启']]));
+  return '<div class="settings-section u-mb-16" ><h4 class="u-title-14" >外观</h4>' +
+    '<div class="settings-intro">调色：明暗、色板、强调字，随时可改、即时生效。</div>' +
+    BF.settingsUI._row('外观模式', BF.settingsUI._sel('appearance', BF.skin.opts())) +
+    BF.settingsUI._row('强调色', BF.settingsUI._accentSwatches()) +
+    BF.settingsUI._moreFold('更多外观设置', more, '布局 · 亮度 · 夜间 · 动效 · 氛围 · 书架密度') +
+    '</div>';
+});
+/* 界面口味：一条一行，行由 BF.TASTE 生成。手抄第二份的代价是加一条口味时
+   登记表、令牌、设置面板三处不同步——正是这一路一直在清零的那类病。 */
+/* A组 3 口味预设：原味（全关）/ 精致 / 灵动，一键批量设一组口味开关。
+   预设只写 BF.TASTE 里已登记的键，不改开关数量——fact-check 的「十六道」对账不受影响。
+   点完就地同步各开关下拉与摘要数字，不重建面板（保住滚动位置）。 */
+BF.settingsUI.TASTE_PRESETS = {
+  'plain':   { name: '原味', ids: [] },
+  'refined': { name: '精致', ids: ['cardedge', 'coverlight', 'eyebrow', 'aline-soft'] },
+  'lively':  { name: '灵动', ids: ['spring', 'stagger', 'countup', 'aline-glass'] },
+};
+BF.settingsUI._tastePresetBar = function () {
+  return '<div class="taste-presets" role="group" aria-label="界面口味预设">' +
+    '<span class="taste-presets__hint">预设组合</span>' +
+    Object.keys(BF.settingsUI.TASTE_PRESETS).map(function (k) {
+      var p = BF.settingsUI.TASTE_PRESETS[k];
+      return '<button type="button" class="btn btn-sm" data-taste-preset="' + k + '">' + p.name + '</button>';
+    }).join('') + '</div>';
+};
+BF.settingsUI.register('taste', 1.5, function () {
+  /* 16 条口味默认折叠：它们是长尾微调，平铺会占满一屏、把常用设置挤到下面。
+     用现成的 .bf-fold（零新增内联样式，内联 style 棘轮只剩 1 个余量），
+     展开后每一行的 data-set 绑定不变，改设置/恢复默认/自动化测试照常工作。 */
+  var _on = (BF.TASTE || []).filter(function (t) { return BF.settings.get(t.key) === 'true' || BF.settings.get(t.key) === true; }).length;
+  var _rows = BF.TASTE.map(function (t) {
+    return BF.settingsUI._row(t.label + '<br/><span class="taste-note">' + t.note + '</span>',
+      BF.settingsUI._sel(t.key, [['false', '关闭'], ['true', '开启']]));
+  }).join('');
+  return '<div class="settings-section u-mb-16" ><h4 class="u-title-14" >界面口味</h4>' +
+    BF.settingsUI._tastePresetBar() +
+    '<details class="bf-fold"><summary id="taste-summary">展开细调（当前已开启 ' + _on + ' 项 · 关掉即回到原样，「减少动效」优先于动效类口味）</summary>' +
+    _rows + '</details></div>';
+});
+/* 界面方案分区：一条一个方案开关。黑白简约 = 全站灰度极简界面——
+   灰度令牌由 BF.theme.apply 末尾注入（BF.BW_*_TOKENS），结构层（圆角、
+   阴影、纹理、反相件）见 <head> 末尾样式块；功能 DOM/事件零改动。 */
+BF.settingsUI.register('experimental', 1.6, function () {
+  /* 界面 = 换骨架层：整屏换一套呈现方式。每项标清是「替代界面」（接管全局）还是
+     「叠加风格」（与当前主题共存），关掉即还原。data-ui（gazette）与曲径同属替代类。 */
+  return '<div class="settings-section"><h4>界面</h4>' +
+    '<div class="settings-intro">换一套界面的呈现方式，与上面的「外观」调色相互独立。标「替代」的接管全局、标「叠加」的与当前外观共存；关掉即完全还原。</div>' +
+    BF.settingsUI._row('界面风格 <span class="taste-note">叠加 · 材质外壳</span><br/><span class="taste-note">朱砂 / Apple 毛玻璃 / 混搭，只改视觉不改功能。选 Apple 系即自带毛玻璃与流体交互，无需另开开关</span>',
+      BF.settingsUI._sel('skinStyle', [
+        ['default', '朱砂书卷'],
+        ['apple', 'Apple 系（毛玻璃 + 胶囊按钮）'],
+        ['mixed', '混搭（Apple 外壳 + 原生阅读页）'],
+      ])) +
+    BF.settingsUI._row('界面方案 <span class="taste-note">替代 · 默认经典</span><br/><span class="taste-note">「刊 · GAZETTE」是一套完整印刷编辑风界面（顶部刊头、右缘停靠面板、衬线正文）。默认经典＝当前界面原封不动；切换即时生效，随时切回，功能与配色不变。</span>',
+      BF.settingsUI._sel('uiStyle', BF.uiStyle ? BF.uiStyle.opts() : [['classic', '经典'], ['gazette', '刊 · GAZETTE']])) +
+    BF.settingsUI._row('黑白简约 <span class="taste-note">叠加 · 灰度极简</span><br/><span class="taste-note">灰度令牌 + 直角硬边，与明暗/色板叠加生效，关闭即还原</span>',
+      BF.settingsUI._sel('bwMode', [['false', '关闭'], ['true', '开启']])) +
+    BF.settingsUI._moreFold('更多界面方案',
+      BF.settingsUI._row('曲径界面 <span class="taste-note">替代 · 多驿站</span><br/><span class="taste-note">今 / 架 / 迹 / 坊 / 笺五站串成一条路，独立路由与统计图；开启后应用落在曲径，右上「出口」与本开关是唯一退路</span>',
+        BF.settingsUI._sel('qjMode', [['false', '关闭'], ['true', '开启']])) +
+      BF.settingsUI._row('A 线·主题重分配 <span class="taste-note">叠加 · 参数重排</span><br/><span class="taste-note">不改色值只重分配参数；与当前外观叠加生效，关闭即还原。两条细调在「界面口味」里（软阴影 / 液态玻璃）</span>',
+        BF.settingsUI._sel('aLineMode', [['false', '关闭（默认）'], ['true', '开启']])),
+      '曲径 · A线') +
+    '</div>';
+});
+/* ── 统一阅读设置面板（设置第三层）：复用 BF.readPanel.html()，与微读浮层同一渲染源。
+   下钻由 render({detail:'readPanel'}) 完成，事件绑定在 detail 渲染钩子处调 mount。 */
+BF.settingsUI.register('readPanel', 2.2, function () {
+  return '<div class="settings-section"><h4>阅读设置</h4>' +
+    '<div class="taste-note rp-lead">排版 / 字号 / 行距 / 配色 / 翻页，与阅读器里的「字体」面板是同一套，改一处两边都生效。</div>' +
+    '<div data-rp-mount></div></div>';
+});
+BF.settingsUI.register('reading', 2, function () {
+  const fs = BF.settings.get('fontSize');
+  return '<div class="settings-section u-mb-16" ><h4 class="u-title-14" >阅读</h4>' +
+    /* 排版/字号/行距/配色已收进阅读器「遥控器」（快捷方式，与这里同源）。
+       设置区只留一行引导去阅读器召唤；完整排版项折进「＋更多」备查，
+       避免与遥控器两套滑块并排、用户不知道哪个权威。 */
+    BF.settingsUI._row('排版 · 字号 · 配色', '<span class="taste-note">这些已收进阅读器的「快捷设置」（遥控器），改那里即改这里，同一份数据。</span> <button type="button" class="btn btn-sm" data-open-readpanel>打开排版面板 ›</button>') +
+    BF.settingsUI._moreFold('字体与排版（完整项）',
+      /* 滑块区间取 RANGES：快捷键能把字号推到 10 与 40，滑块只到 12–32 就会
+         出现「拖到头的 32」与「快捷键留下的 40」两套显示口径 */
+      BF.settingsUI._row('字号', '<input class="u-grow" type="range" min="' + BF.settings.RANGES.fontSize.min + '" max="' + BF.settings.RANGES.fontSize.max + '" step="1" value="' + fs + '" data-set-num="fontSize" /><span class="u-meta-12" >' + fs + 'px</span>') +
+      /* R4 口径统一：行距与阅读设置面板同用一条 1.3–2.6 滑块 */
+      BF.settingsUI._row('行距', '<input type="range" class="set-range" min="1.3" max="2.6" step="0.1" value="' + Number(BF.settings.get('lineHeight') || 1.9) + '" data-set-num="lineHeight"/><span class="set-val">' + Number(BF.settings.get('lineHeight') || 1.9).toFixed(1) + '</span>') +
+      BF.settingsUI._row('字间距', '<span class="u-meta-11-fixed" >0</span><input class="u-grow" type="range" min="0" max="4" step="0.5" value="' + (BF.settings.get('wordSpacing') || 0) + '" data-set-num="wordSpacing" /><span class="u-meta-11-fixed" >4</span>') +
+      BF.settingsUI._row('段间距', '<span class="u-meta-11-fixed" >0.5</span><input class="u-grow" type="range" min="0.5" max="2" step="0.1" value="' + (BF.settings.get('paraSpacing') || 1) + '" data-set-step="paraSpacing" /><span class="u-meta-11-fixed" >2</span>') +
+      BF.settingsUI._row('字体', BF.settingsUI._sel('fontFamily', [['sans', '无衬线'], ['serif', '衬线'], ['kai', '楷体']])) +
+      BF.settingsUI._row('首行缩进', BF.settingsUI._sel('noIndent', [['false', '开启'], ['true', '关闭']])) +
+      BF.settingsUI._row('对齐方式', BF.settingsUI._sel('textAlign', [['left', '左对齐'], ['justify', '两端对齐'], ['center', '居中'], ['right', '右对齐']])),
+      '字号/行距/字体/缩进/对齐 · 阅读器遥控器里调更顺手'
+    ) +
+    /* 翻页手势（轮2）：读数在 083.js 手势消费点，默认沿用原行为，只给显式调整的人新玩法。 */
+    BF.settingsUI._sub('翻页手势',
+      BF.settingsUI._row('滑动翻页', BF.settingsUI._sel('swipeEnabled', [['true', '开启'], ['false', '关闭']])) +
+      BF.settingsUI._row('滑动方向', BF.settingsUI._sel('turnDirection', [['horizontal', '左右滑切章'], ['vertical', '上下滑切章']])) +
+      BF.settingsUI._row('触发距离', '<input type="range" class="set-range" min="' + BF.settings.RANGES.swipeThreshold.min + '" max="' + BF.settings.RANGES.swipeThreshold.max + '" step="5" value="' + (Number(BF.settings.get('swipeThreshold')) || 50) + '" data-set-num="swipeThreshold"/><span class="set-val">' + (Number(BF.settings.get('swipeThreshold')) || 50) + 'px</span>') +
+      BF.settingsUI._row('单击边距翻页', BF.settingsUI._sel('turnZone', [['off', '关闭（仅双击翻页）'], ['third', '左右 1/3'], ['full', '左右 1/4']])) +
+      BF.settingsUI._row('左右手互换', BF.settingsUI._sel('swipeMirror', [['false', '关闭'], ['true', '开启（swap 翻页方向）']]))
+    ) +
+    BF.settingsUI._sub('进度条',
+      BF.settingsUI._row('点击进度条跳转', BF.settingsUI._sel('progressJump', [['true', '开启'], ['false', '关闭（只保留拖动）']])) +
+      BF.settingsUI._row('跳转后提示<br/><span class="taste-note">跳转后弹一张几秒自动消失的提示，带「回到原进度」；不需要就关掉</span>', BF.settingsUI._sel('progressJumpTip', [['true', '开启'], ['false', '关闭']]))
+    ) +
+    BF.settingsUI._sub('屏幕与版式',
+      BF.settingsUI._row('翻页方式', BF.settingsUI._sel('readerMode', [['scroll', '滚动'], ['page', '分页']])) +
+      BF.settingsUI._row('微读排版', BF.settingsUI._sel('microread', [['false', '关闭'], ['true', '开启']])) +
+      BF.settingsUI._row('页边距', BF.settingsUI._sel('readerMargin', [['narrow', '窄'], ['normal', '标准'], ['wide', '宽']])) +
+      BF.settingsUI._row('色温', BF.settingsUI._sel('warmth', [['off', '关闭'], ['mild', '微暖'], ['warm', '暖'], ['dusk', '黄昏']])) +
+      BF.settingsUI._row('阅读滤镜', BF.settingsUI._sel('readerFilter', [['none', '标准'], ['sepia', '纸色'], ['paper', '纸感'], ['night', '夜间'], ['clean-white', '纯白'], ['clean-black', '纯净黑']])) +
+      BF.settingsUI._row('滚动条<br/><span class="taste-note">三选一：「始终显示」全站保留；「仅非阅读页」除阅读页外都显示；「全站隐藏」连阅读页一起隐藏。三者互斥，选一个即可</span>',
+      (function () {
+        var _sb = BF.settings.get('hideScrollbar') ? 'hidden' : (BF.settings.get('showScrollbarReadingOnly') ? 'always' : 'reading');
+        return '<select class="select" data-sb-mode>' +
+          '<option value="always"' + (_sb === 'always' ? ' selected' : '') + '>始终显示</option>' +
+          '<option value="reading"' + (_sb === 'reading' ? ' selected' : '') + '>仅非阅读页显示</option>' +
+          '<option value="hidden"' + (_sb === 'hidden' ? ' selected' : '') + '>全站隐藏</option></select>';
+      })()) +
+      BF.settingsUI._row('极简模式', BF.settingsUI._sel('simpleMode', [['true', '开启'], ['false', '关闭']])) +
+      BF.settingsUI._row('专注模式<br/><span class="taste-note">沉浸阅读：隐藏所有工具栏与进度条，点正文或 Esc 退出；仅微读态生效</span>', BF.settingsUI._sel('focusMode', [['false', '关闭'], ['true', '开启']])) +
+      BF.settingsUI._row('滚动隐藏顶栏<br/><span class="taste-note">下滚时收起顶栏与图标栏、上滚恢复；与朗读条的隐藏开关独立</span>', BF.settingsUI._sel('chromeAutoHide', [['true', '开启'], ['false', '关闭（顶栏常驻）']])) +
+      BF.settingsUI._row('阅读标尺（桌面）<br/><span class="taste-note">跟随鼠标的横向参考线，主要在桌面端有意义；默认关闭</span>',
+        BF.settingsUI._sel('readingRuler', [['false', '关闭（默认）'], ['true', '开启（跟随鼠标的横线）']])) +
+      BF.settingsUI._row('英文断词', BF.settingsUI._sel('enHyphen', [['false', '关闭（默认）'], ['true', '开启（只作用于英文段落）']])) +
+      BF.settingsUI._row('文首信息块面板', BF.settingsUI._sel('bookInfoPanel', [['false', '关闭（默认，按章节显示）'], ['true', '开启（目录顶部多一条原文面板）']]))
+    ) +
+    BF.settingsUI._sub('阅读流程',
+      BF.settingsUI._row('章末下一章', BF.settingsUI._sel('chapterEndContinue', [['true', '开启'], ['false', '关闭']])) +
+      BF.settingsUI._row('章节预取', BF.settingsUI._sel('chapterPrefetch', [['true', '开启'], ['false', '关闭']])) +
+      BF.settingsUI._row('自动保存进度', BF.settingsUI._sel('autoSave', [['true', '开启（每 20 秒）'], ['false', '关闭']])) +
+      BF.settingsUI._row('自动滚动速度', BF.settingsUI._sel('scrollSpeed', [['1', '慢'], ['3', '标准'], ['6', '快'], ['10', '很快']])) +
+      /* 随书偏好可见化——入口行：展示当前书的记忆项数（取自数据层），
+         清除按钮（data-prefs-clear）走全局委托（见设置面板委托区）。 */
+      (function () {
+        const _bid = BF.appState.currentBookId;
+        const _n = (BF.prefs && typeof BF.prefs.count === 'function') ? BF.prefs.count(_bid) : 0;
+        return BF.settingsUI._row('随书偏好', '<span class="u-dim-12" >' + (_n ? '当前书已记忆 ' + _n + ' 项（如字号）' : '当前书无记忆项（调整字号后自动按书记忆）') + '</span> <button class="btn btn-xs" data-prefs-clear>清除当前书</button>');
+      })()
+    ) +
+    '</div>';
+});
+/* 书架节：目前只有「卡面常驻哪几枚」。渲染整块来自 BF.bookActionsPickerHTML ——
+   与书架顶栏就地入口是同一个函数，两处画面不必各抄一份。 */
+BF.settingsUI.register('shelf', 2.5, function () {
+  const S = BF.settingsUI;
+  let mstyle = 'dropdown';
+  try { mstyle = BF.settings.get('moreMenuStyle') || 'dropdown'; } catch (e) {}
+  const pinned = BF.uiMenu.pinnedIds ? BF.uiMenu.pinnedIds() : [];
+  const chips = BF.uiMenu.itemsFor('shelf').map(function (it) {
+    const on = pinned.indexOf(it.id) >= 0;
+    return '<button type="button" class="bf-more-item" data-pin-toggle="' + it.id + '" aria-pressed="' + on + '">' + BF.dom.esc(it.label) + '</button>';
+  }).join('');
+  return '<div class="settings-section"><h4 class="sec-title">书架</h4>' + BF.bookActionsPickerHTML() +
+    S._row('更多菜单样式', S._sel('moreMenuStyle', [['dropdown', '下拉列表（默认）'], ['panel', '平铺面板']])) +
+    S._row('固定到顶栏', '<div class="bf-pin-chips">' + chips + '</div>') +
+    '<div class="bf-set-hint">「固定到顶栏」点亮的项会以文字按钮出现在首页与书架顶栏「更多」按钮左侧；「更多」菜单里仍保留全部条目。终端语言在「终端」节（默认英文，可切中文）。</div>' +
+    '</div>';
+});
+/* 顶栏固定项圈选：点亮/取消写回 pinnedTop（逗号分隔字符串），并立即重渲染顶栏 */
+(function () {
+  document.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-pin-toggle]');
+    if (!b) return;
+    const id = b.getAttribute('data-pin-toggle');
+    let cur = '';
+    try { cur = String(BF.settings.get('pinnedTop') || ''); } catch (err) {}
+    const ids = cur.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    const i = ids.indexOf(id);
+    if (i >= 0) ids.splice(i, 1); else ids.push(id);
+    try { BF.settings.set('pinnedTop', ids.join(',')); } catch (err) {}
+    const on = i < 0;
+    b.setAttribute('aria-pressed', String(on));
+    try { BF.uiMenu.renderPins(); } catch (err) {}
+  });
+})();
+BF.settingsUI.register('parse', 3, function () {
+  return '<div class="settings-section u-mb-16" ><h4 class="u-title-14" >解析</h4>' +
+    BF.settingsUI._row('分章策略', BF.settingsUI._sel('chapterStrategy', [['smart', '自动分章'], ['regex', '正则自定义'], ['wordcount', '按字数'], ['none', '不分章']])) +
+    /* 选项由候选表派生：手写一份就会与解码器名单漂移（列出来的编码解不出来 = 假承诺） */
+    BF.settingsUI._row('默认编码', BF.settingsUI._sel('encoding', [['auto', '自动']].concat(BF.library.ENC_CANDIDATES.map(function (c) { return [c.enc, c.enc]; })))) +
+    BF.settingsUI._row('按字数分章阈值', '<input class="u-grow" type="number" min="1000" max="50000" step="500" value="' + (BF.settings.get('chapterWordCount') || BF.settings.DEFAULTS.chapterWordCount) + '" data-set-num="chapterWordCount" />') +
+    BF.settingsUI._row('自定义章节正则', '<input type="text" value="' + BF.dom.escAttr(BF.settings.get('chapterRegex') || '') + '" class="input u-grow" data-set-text="chapterRegex" placeholder="留空用内置规则，例：^\\s*卷[一二三]"/>') +
+    BF.settingsUI._row('自动识别章标题', BF.settingsUI._sel('autoDetectTitle', [['true', '开启（取首行）'], ['false', '关闭（第 N 章）']])) +
+    BF.settingsUI._row('合并目录区块伪章', BF.settingsUI._sel('mergeTocBlock', [['true', '开启（书前小目录不再切成一串假章）'], ['false', '关闭（按章头逐行切）']])) +
+    BF.settingsUI._row('拦截乱码书', BF.settingsUI._sel('garbleBlock', [['false', '关闭（照常导入，只给提示）'], ['true', '开启（疑似损坏或非文本拒绝导入）']])) +
+    BF.settingsUI._row('乱码提示', BF.settingsUI._sel('garbleWarn', [['true', '开启（导入后提示疑似乱码）'], ['false', '关闭']])) +
+    '<div style="font-size:11px;color:var(--text-dim);padding:2px 0 8px">自定义正则用于「正则自定义 / 自动分章」策略；改动不会追溯已导入的书籍。乱码判定：解码替换符 >1% 或控制字符 >2%（含转义序列的文本放宽到 5%），文件与 URL 两条导入通道同一口径。</div>' +
+    '<div style="font-size:11px;color:var(--text-dim);padding:0 0 8px">自动分章的默认规则：书里章标记少于 3 处才放弃正则改按字数；「合并目录区块伪章」默认开启（只把小目录那几行并回后一章，正文一个字不动）。按字数分章默认 50000 字（5 万）。这三项都不追溯旧书，改完请对需要的书手动重新分章。</div>' +
+    '</div>';
+});
+BF.settingsUI.register('tts', 4, function () {
+  const S = BF.settingsUI;
+  /* 「这一档用得到哪几行」由能力表给，面板不再按引擎名画行：
+     自动档 = 阶梯上每一档都可能出声，每一档的行都画；
+     显式档只画点名的那一档——选了 MiMo 还看见 Edge 的 Token 与音色，
+     是因为原来把所有档的行抄进了同一个「凭据与音色」分组。 */
+  const shown = BF.tts.configurableEngines();
+  const hidden = BF.tts.hiddenConfigEngines();
+  const anyOnline = shown.some(function (e) { const c = BF.tts.cap(e); return !!(c && c.network); });
+  const _f = BF.tts.forcedEngine();
+  const policyLabel = _f ? ((BF.tts.cap(_f) || {}).label || _f) : '自动';
+  return '<div class="settings-section u-mb-16" ><h4 class="u-title-14" >语音</h4>' +
+    S._sub('引擎与策略',
+      S._row('引擎策略', S._sel('ttsEngine', [['auto', '自动'], ['online', 'Edge 在线'], ['mimo', 'MiMo 在线'], ['google', '谷歌翻译朗读（免费）'], ['offline', '浏览器语音']])) +
+      S._row('允许在线引擎', S._sel('ttsAutoOnline', [['true', '开启'], ['false', '关闭']])) +
+      S._row('在线不可用时用浏览器语音', S._sel('ttsAutoOffline', [['true', '开启'], ['false', '关闭']])) +
+      S._row('多音字纠正', '<span class="pane-hint" data-pron-count></span> <button class="btn btn-xs" data-pron-add>加一条</button> <button class="btn btn-xs" data-pron-clear>清空</button>')
+    ) +
+    '<div class="pane-hint">有的字词念错音：给它一段同音字替读（例：单于读错就填「单=蝉」），纠正只影响朗读，不改正文。</div>' +
+    /* 引擎专属组走可折叠 cgroup：标题可点，默认收起，只显示当前引擎所在那一组；
+       其它组既被 data-tts-engine 隐藏也默认折叠，双保险，保证面板干净。 */
+    shown.map(function (e) {
+      const c = BF.tts.cap(e);
+      const isCur = _f ? (_f === e) : (e === 'offline');   /* auto 时默认展开离线那一组（最常用） */
+      return S._ttsCgroup(c.cfgTitle, c.cfgRows(), { group: e, note: '选这一档时显示', open: isCur });
+    }).join('') +
+    (hidden.length
+      ? '<div class="pane-hint">' + hidden.map(function (e) { return BF.tts.cap(e).cfgTitle; }).join('、') +
+        ' 的行现在用不到，已收起（策略：' + policyLabel + '）。' +
+        hidden.map(function (e) { return '<button class="btn btn-xs" data-tts-show-cfg="' + e + '">切到' + BF.tts.cap(e).label + '</button>'; }).join(' ') +
+        ' <button class="btn btn-xs" data-tts-show-cfg="auto">改为自动</button></div>'
+      : '') +
+    S._sub('朗读节奏',
+      BF.settingsUI._row('语速', BF.settingsUI._sel('ttsRate', [['0.7', '0.7x'], ['0.85', '0.85x'], ['1.0', '1.0x'], ['1.2', '1.2x'], ['1.5', '1.5x'], ['2.0', '2.0x']])) +
+      BF.settingsUI._row('音调', '<input class="u-grow" type="range" min="0.5" max="2" step="0.1" value="' + (BF.settings.get('ttsPitch') || 1) + '" data-set-step="ttsPitch" />') +
+      S._row('音量（对 MiMo 不生效）', '<input class="u-grow" type="range" min="0" max="1" step="0.05" value="' + (BF.settings.get('ttsVolume') || 0.9) + '" data-set-step="ttsVolume" />') +
+      S._row('自动下一章', S._sel('ttsAutoNext', [['true', '开启'], ['false', '关闭']])) +
+      /* 睡眠定时（轮9）：分钟数 + 定时方式（到点 / 读完本章）两维。
+         朗读条点击 timer 会在 0→15→…→60→读完本章 之间循环，设置这里拆开呈现更清楚。 */
+      S._row('睡眠定时（分钟）', S._sel('ttsSleepMin', BF.CONFIG.TTS_SLEEP_STEPS.filter(function (m) { return typeof m === 'number'; }).map(function (m) { return [String(m), m ? m + ' 分钟' : '关闭']; }))) +
+      S._row('定时方式', S._sel('ttsSleepMode', [['minutes', '到点停止（上面的分钟数）'], ['chapter', '读完当前章停止']])) +
+      S._row('章节循环', S._sel('ttsLoop', [['false', '关闭'], ['true', '开启（末章读完回首章）']])) +
+      S._row('分段粒度', S._sel('ttsSegment', [['sentence', '按句子'], ['paragraph', '按段落'], ['wordcount', '按字数']])) +
+      /* 逐词高亮：默认 true，逻辑侧早已读此键。
+         设置页必须有这个开关（与 DEFAULTS 默认对齐），否则用户以为能关却关不掉。
+         「按服务端时间轴高亮」不在这里：那是 Edge 一档的能力，跟着它的分组走。 */
+      S._row('逐词高亮', S._sel('ttsWordHighlight', [['true', '开启（默认）'], ['false', '关闭（不标当前朗读词）']])) +
+      S._row('朗读时滚屏', S._sel('ttsAutoScroll', [['true', '开启'], ['false', '关闭']])) +
+      S._row('单击段落朗读', S._sel('ttsTap', [['true', '开启'], ['false', '关闭']])) +
+      /* 窄屏朗读栏读数：默认保留（空间不够时压缩截断），选「收起」才在 ≤420px 隐藏。
+         默认不藏是功能优先——收起后用户就看不到已播时间与倍速了。 */
+      S._row('窄屏读数', S._sel('ttsCompactNarrow', [['false', '保留（默认 · 空间不足时压缩）'], ['true', '收起（窄屏隐藏已播时间与倍速）']])) +
+      S._row('停止时隐藏面板', S._sel('ttsHideOnStop', [['true', '开启'], ['false', '关闭']]))
+    ) +
+    /* 缓存与体检、试听收进「更多」：它们只对「这一屏还有联网档」有意义，
+       且是低频诊断，不该挤在引擎/节奏这些常用项旁边。 */
+    S._moreFold('更多 · 缓存体检与试听',
+      (anyOnline ? S._sub('缓存与体检',
+        BF.settingsUI._row('在线音频缓存', BF.settingsUI._sel('ttsCache', [['false', '关闭'], ['true', '开启（上限 64MB）']])) +
+        '<div class="pane-hint">开启后把合成好的音频与逐词边界留在本机（上限 64MB，超出按最久未用淘汰），回听与重读零请求。</div>' +
+        BF.settingsUI._row('通道状态', '<span class="pane-hint" data-tts-health-text>' + (function () { try { const s = BF.tts.health.status(); return s.code ? s.text : '未检测'; } catch (e) { return '未检测'; } })() + '</span> ' +
+          '<button class="btn btn-xs" data-tts-health-probe>测一次</button> ' +
+          '<button class="btn btn-xs" data-tts-health-copy>复制诊断</button>')
+      ) : '') +
+      S._sub('测试',
+        '<div class="tts-test-bar"><button class="btn btn-sm" data-tts-preview>试听（只测单次连接，不走重试与降级）</button>' +
+        (anyOnline ? '<button class="btn btn-sm" data-tts-probe>测一次连接（会真实请求）</button>' : '') +
+        '<span class="tts-probe-state" id="tts-probe-state">' + BF.dom.esc(BF.tts.stab.lampText()) + '</span></div>'
+      ),
+      '缓存/通道体检/试听'
+    ) +
+    '</div>';
+});
+/* AI 预设快照白名单：只捕配置键，不含密钥（aiApiKey 由「含密钥」开关单独决定）。
+   与 DEFAULTS / KEPT_KEYS 同源，改这里即改预设能存哪些项。 */
+BF.settingsUI.AI_PRESET_KEYS = ['aiProvider', 'aiEndpoint', 'aiModel', 'aiTransport', 'aiProxyBase', 'aiModelMode',
+  'aiSummaryLevel', 'aiAskTurns', 'aiContextSegs', 'aiRefBook', 'aiAgent', 'aiPromptMode', 'aiSearchPar',
+  'aiConcurrency', 'aiRetries', 'aiAutoDegrade', 'aiImportEnhance', 'aiAutoSplit', 'aiAutoTag',
+  'readGoal', 'goalIncludeFocus'];

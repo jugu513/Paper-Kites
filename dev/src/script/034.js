@@ -254,7 +254,6 @@ BF.qj = (function () {
       { cmd: 'ws.noise', ch: '噪', t: '白噪音', d: '雨声、篝火、翻页，环境伴读' },
       { cmd: 'theme.cycle', ch: '肤', t: '轮换外观', d: '七档外观逐档换，含明暗与色板' },
       { cmd: 'data.autobackup', ch: '存', t: '立即备份', d: '全量快照落到本地' },
-      { cmd: 'dev.console', ch: '码', t: 'DSL 终端', d: 'Ctrl Shift J，脚本驱动阅读器' },
       { cmd: 'help.manual', ch: '册', t: '使用手册', d: '玩法、快捷键与常见问题' },
       { cmd: 'stats.open', ch: '表', t: '统计面板', d: '热力图与目标环的完整版' },
     ];

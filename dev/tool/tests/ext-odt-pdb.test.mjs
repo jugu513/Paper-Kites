@@ -28,7 +28,7 @@ t.check('BOOK_EXTS 仍不含裸 doc', L.BOOK_EXTS.indexOf('doc') < 0);
 t.check('cleanName 不剥裸 doc', L.cleanName('book.doc') === 'book.doc');
 
 /* ⑤ 三格式确实有解析模块（不是往清单塞空名字） */
-['187.js', '182.js'].forEach(function (f) {
+['185.js', '180.js'].forEach(function (f) {
   const s = fs.readFileSync(ROOT + '/src/script/' + f, 'utf8');
   t.check(f + ' 有对应解析模块', /BF\.(odt|pdb|mobi) =/.test(s));
 });

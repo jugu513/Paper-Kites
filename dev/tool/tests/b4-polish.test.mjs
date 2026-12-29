@@ -18,7 +18,7 @@ const css02 = r(path.join(STY, '02.css'));
 ok('390px 顶栏：书名允许收缩（flex: 0 1 auto）', /\.topbar #reader-book-title \{ flex: 0 1 auto; \}/.test(css02));
 ok('导入忙态样式：body.bf-importing 置灰 + progress 光标', css02.includes('body.bf-importing [data-trigger-import]') && css02.includes('cursor: progress'));
 
-const s047 = r(path.join(SRC, '047.js')), s172 = r(path.join(SRC, '172.js'));
+const s047 = r(path.join(SRC, '047.js')), s172 = r(path.join(SRC, '170.js'));
 ok('047：_setImporting 唯一写入口（写 __importing + body 类 + aria-disabled）', s047.includes('BF.library._setImporting = function (on)') && s047.includes("document.body.classList.toggle('bf-importing', on)") && s047.includes("setAttribute('aria-disabled', 'true')"));
 ok('047：importFiles 重入守卫改走 _setImporting(true) / 取消与 finally 走 _setImporting(false)', s047.includes('if (BF.library.__importing) { BF.noti.warn(\'导入进行中，请稍候\'); return; }\n  BF.library._setImporting(true);') && s047.includes('BF.library._setImporting(false); BF.library._importCtrl = null; return; }') && s047.includes('BF.library._setImporting(false);\n    BF.library._refreshShelves();'));
 ok('172：入口点击忙态拦下（不弹选择器）', s172.includes('if (BF.library.__importing) { BF.noti.warn(\'导入进行中，请稍候\'); return; }') && s172.includes("BF.act.run('导入文件'"));
@@ -32,7 +32,7 @@ ok('060：单本达上限标注「单本上限 N，可能更多」', s060.includ
 ok('060：总头封顶改「已显示 … 可能更多」', s060.includes("(_anyTrunc ? ('已显示 ' + res.length + ' 处命中（部分书达单本上限 ' + _cap + '，可能更多）') : ('共 ' + res.length + ' 处命中'))"));
 ok('060：跨书章号走 chapNo（不再 idx+1）', s060.includes("const _chapLabel = function (bid, idx) { return '第' + BF.library.chapNo(idx, _metaById[bid] || null) + '章'; };") && !/h\.idx \+ 1\) \+ '章/.test(s060));
 
-const s139 = r(path.join(SRC, '139.js')), s146 = r(path.join(SRC, '146.js')), s171 = r(path.join(SRC, '171.js'));
+const s139 = r(path.join(SRC, '137.js')), s146 = r(path.join(SRC, '144.js')), s171 = r(path.join(SRC, '169.js'));
 ok('139（快捷键自定义页）显示走 fmt', s139.includes('(BF.hotkeys.fmt && BF.hotkeys.fmt(h.combo)) || (h.combo || \'\').toUpperCase()'));
 ok('146（命令/快捷键面板）显示走 fmt', s146.includes('(BF.hotkeys && BF.hotkeys.fmt) ? BF.hotkeys.fmt(k.combo) : k.combo'));
 ok('171：fmt 可用（Ctrl/⌘ 口径）', s171.includes("if (p === 'ctrl') return 'Ctrl/⌘';") && s171.includes('fmt: fmtCombo'));

@@ -105,10 +105,7 @@ check('回灌提示明确默认收尾（不要再调工具）', /默认|通常|�
 /* 11b. 终端与界面 Agent 共用同一套 agentRun（用户明确要求「两边一样」） */
 {
   const ui = (() => { const a = src.indexOf('setResult: setResult'); return src.slice(Math.max(0, a - 400), a + 60); })();
-  const term = (() => { const a = src.indexOf('BF.ai.agentRun(msgs', src.indexOf('BF.ai.agentRun(msgs') + 1); return src.slice(Math.max(0, a - 400), a + 80); })();
   check('界面 Agent 卡走 agentRun', /BF\.ai\.agentRun/.test(ui));
-  check('终端 agent 动词走 agentRun', /BF\.ai\.agentRun/.test(term));
-  check('终端不自己另写协议正则（与界面同源）', !/content\.match\(\/\\\[\\\[tool:/.test(term));
 }
 
 /* 12. system prompt 有格式纪律（降低变体概率的双保险） */

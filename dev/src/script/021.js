@@ -8,9 +8,8 @@ BF.commands = (function () {
        返回 null 示意注册未生效（确需更新请先 unregister
        再注册）——若静默让后注册者顶掉先注册者，命令表就沦为
        「谁最后加载谁说话」，且 hub 收编视图与真相表可能
-       指向不同实现。全库 86 个注册调用零静态重复；DSL syncCommands
-       本就带 existing.some 守卫，插件热更新走 unregister→register
-       两步，均不受影响。 */
+       指向不同实现。全库注册调用零静态重复；插件热更新走
+       unregister→register 两步，不受影响。 */
     const i = list.findIndex(c => c && c.id === cmd.id);
     if (i >= 0) {
       BF.log && BF.log.warn('命令「' + cmd.id + '」已注册，拒绝覆盖（保留先注册者；确需更新请先 unregister）');

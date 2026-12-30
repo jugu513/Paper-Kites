@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ROOT } from '../patch.mjs';
 import { makeTally } from '../harness.mjs';
 
-const src = fs.readFileSync(path.join(ROOT, '..', '启动北风.bat'), 'utf8');
+const src = fs.readFileSync(path.join(ROOT, '..', '启动纸鸢.bat'), 'utf8');
 const t = makeTally();
 const guarded = (exe, probe) => new RegExp('where ' + exe + '[^\\r\\n]*\\r?\\nif not errorlevel 1 \\(\\r?\\n\\s*' + probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(src);
 

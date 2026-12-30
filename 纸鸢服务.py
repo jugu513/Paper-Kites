@@ -1,75 +1,12 @@
-#!/usr/bin/env bash
-# 北风 · macOS / Linux 一键启动器（零依赖，只用系统自带 python3）
-# ---------------------------------------------------------------------------
-# 为什么需要它：双击 HTML 是 file://，Chromium 把 file:// 当不透明源，会禁用
-# IndexedDB —— 书和笔记存不住。这个脚本在本机回环起一个只绑 127.0.0.1 的服务，
-# 它带数据 API（把书/笔记/设置镜像到包目录旁的 data/）和同源 AI 代理，
-# 再替你打开浏览器。关掉终端窗口（Ctrl+C）服务即停，不留后台进程。
-#
-# 依赖：只要 python3（macOS 装 Xcode Command Line Tools 后自带，Linux 多自带）。
-# 没有 python3 也不硬装，会给出人话提示。端口 8791 起顺延到 8811。
-set -u
-cd "$(dirname "$0")" || exit 1
-
-APP="北风V0.1.0-Preview.html"
-PYF="${TMPDIR:-/tmp}/bf_serve_$$.py"
-
-cleanup() { [ -n "${PYF:-}" ] && rm -f "$PYF" 2>/dev/null; }
-trap cleanup EXIT INT TERM
-
-# ---- ① 找 python3（真探测：跑一句看输出，不认只会占位的假别名）----
-PYBIN=""
-for c in python3 python; do
-  if command -v "$c" >/dev/null 2>&1; then
-    if "$c" -c "import sys;sys.stdout.write('bfok')" 2>/dev/null | grep -q bfok; then
-      PYBIN="$c"; break
-    fi
-  fi
-done
-if [ -z "$PYBIN" ]; then
-  echo "[X] 没找到可用的 python3。" >&2
-  echo "    macOS：xcode-select --install 装一下 Command Line Tools；" >&2
-  echo "    Linux：用系统包管理器装 python3。装完再双击本脚本。" >&2
-  echo "    临时办法：也可直接用浏览器打开 $APP，但那样书和笔记存不进本地数据库。" >&2
-  exit 1
-fi
-
-if [ ! -f "$APP" ]; then
-  echo "[X] 找不到 $APP，请把本脚本和 HTML 放在同一个文件夹里。" >&2
-  exit 1
-fi
-
-# ---- ② 选空闲端口（8791→8811，用 python 自己探，跨平台一致）----
-PORT=$("$PYBIN" - <<'PICK'
-import socket
-port = 0
-for p in range(8791, 8812):
-    s = socket.socket()
-    try:
-        s.bind(('127.0.0.1', p)); port = p; break
-    except OSError:
-        pass
-    finally:
-        s.close()
-print(port)
-PICK
-)
-if [ -z "$PORT" ] || [ "$PORT" = "0" ]; then
-  echo "[X] 8791-8811 都被占用了，关掉占端口的程序再试。" >&2
-  exit 1
-fi
-
-# ---- ③ 把内嵌的数据服务写到临时文件（每次现写，跑完即删）----
-cat > "$PYF" <<'PYEOF'
 # -*- coding: utf-8 -*-
-"""北风守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
+"""纸鸢守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
 仅用 Python 标准库。职责：
   1. 静态托管单文件 HTML（/ 、/index.html）
   2. 数据 API：/api/boot、/api/data/*（GET/PUT/DELETE，原子写 + ETag）
   3. 同源转发代理：/?to=<url>（SSRF 防护：https、公网、DNS 钉 IP）
   4. 控制 API：/api/ctl/* —— 让页面能指挥转发器/服务/数据目录
 只绑 127.0.0.1。控制接口带本地令牌，防其它网页 CSRF。
-用法: python 北风服务.py <port> <html-file> [app-dir]
+用法: python 纸鸢服务.py <port> <html-file> [app-dir]
 """
 import sys, os, re, json, tempfile, ssl, socket, ipaddress, hmac, subprocess, platform, time, threading, hashlib, html as _htmlmod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -165,7 +102,7 @@ class _XferHandler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             if u.path == '/' or u.path == '':
-                return self._plain(200, '北风 · 隔空传书（请扫页面上的二维码）')
+                return self._plain(200, '纸鸢 · 隔空传书（请扫页面上的二维码）')
             if not u.path.startswith('/t/'):
                 return self._plain(404, 'not found')
             tid = u.path[3:].strip('/')
@@ -194,7 +131,7 @@ class _XferHandler(BaseHTTPRequestHandler):
                 body = item['body']
                 self.send_response(200)
                 self.send_header('content-type', 'application/json; charset=utf-8' if item['kind'] == 'json' else 'text/html; charset=utf-8')
-                self.send_header('content-disposition', 'attachment; filename="beifeng-transfer.txt"')
+                self.send_header('content-disposition', 'attachment; filename="zhiyuan-transfer.txt"')
                 self.send_header('cache-control', 'no-store')
                 self.send_header('content-length', str(len(body)))
                 self.end_headers()
@@ -209,10 +146,10 @@ class _XferHandler(BaseHTTPRequestHandler):
             esc = _htmlmod.escape(pretty)
             page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>北风 · 传笔记</title>'
+                    '<title>纸鸢 · 传笔记</title>'
                     '<body style="font-family:system-ui;padding:18px;background:#f8f2e8;color:#24211c">'
                     '<h2 style="font-size:18px">' + nm + '</h2>'
-                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的北风笔记 · 15 分钟内有效</p>'
+                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的纸鸢笔记 · 15 分钟内有效</p>'
                     '<textarea id="t" style="width:100%;height:52vh;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:8px">' + esc + '</textarea>'
                     '<div style="display:flex;gap:8px;margin-top:10px">'
                     '<button onclick="navigator.clipboard.writeText(document.getElementById(\'t\').value)" style="flex:1;padding:10px;border:0;border-radius:8px;background:#b23a2e;color:#fff">复制笔记</button>'
@@ -249,7 +186,7 @@ def _ensure_xfer_server():
             return 0
 
 # ---- 日志落盘（预案）：只记事件与报错，绝不记正文/凭据/令牌 ----
-LOG_FILE = os.path.join(APP_DIR, '北风服务.log')
+LOG_FILE = os.path.join(APP_DIR, '纸鸢服务.log')
 def log_event(msg):
     try:
         try:
@@ -461,7 +398,7 @@ def _public_target(u):
     return host, ips[0]   # 钉住校验过的 IP，防 DNS 重绑定
 
 def resolve_data_dir():
-    env = os.environ.get('BEIFENG_DATA_DIR')
+    env = os.environ.get('ZHIYUAN_DATA_DIR')
     if env and env.strip():
         p = env.strip()
         return p if os.path.isabs(p) else os.path.join(APP_DIR, p), 'env'
@@ -524,7 +461,7 @@ def open_folder(path):
         p = os.path.abspath(path)
         ap = os.path.abspath(APP_DIR)
         dp = os.path.abspath(DATA_DIR)
-        # 允许 BEIFENG_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
+        # 允许 ZHIYUAN_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
         # 归属判断用 commonpath，不用 startswith（后者会把 /app-evil 误判为 /app 的子路径）
         if p != dp:
             try:
@@ -656,7 +593,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(400, {'ok': False, 'error': 'bad body'})
             content = body.get('content') if isinstance(body, dict) else ''
             kind = body.get('kind') if isinstance(body, dict) else 'html'
-            name = str((body.get('name') if isinstance(body, dict) else '') or '北风轻读包')[:120]
+            name = str((body.get('name') if isinstance(body, dict) else '') or '纸鸢轻读包')[:120]
             if not isinstance(content, str) or not content:
                 return self._json(400, {'ok': False, 'error': 'empty content'})
             if kind not in ('html', 'json'):
@@ -696,7 +633,7 @@ class H(BaseHTTPRequestHandler):
             return
         # 重启由启动器负责（守护服务自己退出，bat 的循环会拉起）——这里明确告知
         if url == '/api/ctl/restart':
-            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动北风.bat」；或由启动器自动拉起'})
+            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动纸鸢.bat」；或由启动器自动拉起'})
             return
         return self._json(404, {'ok': False, 'error': '未知控制命令'})
     def _proxy(self, method, target):
@@ -904,7 +841,7 @@ if __name__ == '__main__':
     except OSError as e:
         # 端口占用预案：给出明确原因与处理方向，而不是静默退出让启动器干等超时
         print('[X] 端口 %d 启动失败：%s' % (PORT, e))
-        print('    可能已被另一个北风服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
+        print('    可能已被另一个纸鸢服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
         sys.exit(2)
     print('Beifeng guard v2 -> http://127.0.0.1:%d/  data=%s  token=%s' % (PORT, DATA_DIR, CTL_TOKEN[:8] + '…'))
     log_event('服务启动 port=%d data=%s source=%s pid=%d' % (PORT, DATA_DIR, DATA_SOURCE, os.getpid()))
@@ -921,39 +858,3 @@ if __name__ == '__main__':
             SRV.server_close()
         except Exception:
             pass
-PYEOF
-
-echo "[*] 引擎：Python ($PYBIN) · 端口：$PORT"
-# ---- ④ 起服务（前台运行，Ctrl+C 停；trap 负责清理临时文件）----
-"$PYBIN" -u "$PYF" "$PORT" "$APP" "$(pwd)" &
-SVPID=$!
-
-# ---- ⑤ 等服务就绪再开浏览器（最多等 8 秒）----
-URL="http://127.0.0.1:$PORT/"
-ok=0
-for i in $(seq 1 40); do
-  if "$PYBIN" -c "import socket;s=socket.socket();s.settimeout(.2)
-try:
- s.connect(('127.0.0.1',$PORT));s.close();raise SystemExit(0)
-except Exception:
- raise SystemExit(1)" 2>/dev/null; then ok=1; break; fi
-  sleep 0.2
-done
-if [ "$ok" = "0" ]; then
-  echo "[X] 服务没起来——看看上面有没有报错。" >&2
-  kill "$SVPID" 2>/dev/null
-  exit 1
-fi
-
-# ---- ⑥ 打开浏览器：macOS 用 open，Linux 用 xdg-open；都没有就打印地址 ----
-if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
-  open "$URL" >/dev/null 2>&1 &
-elif command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "$URL" >/dev/null 2>&1 &
-else
-  echo "[!] 没找到 open / xdg-open，请手动在浏览器打开：$URL"
-fi
-
-echo "北风 → $URL"
-echo "关闭本窗口（Ctrl+C）即停止服务。"
-wait "$SVPID"

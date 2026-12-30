@@ -1,4 +1,4 @@
-/* macOS/Linux 启动器契约：读真实交付物 启动北风.sh，改坏就红。
+/* macOS/Linux 启动器契约：读真实交付物 启动纸鸢.sh，改坏就红。
    内嵌的 Python 数据服务本体由 green-proxy.test.mjs 守 Python 引擎，这里只守 sh 壳层
    ——探测、端口、内嵌注入、起服务、浏览器降级、清理这些「启动器自己」的责任。 */
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUB = path.join(HERE, '..', '..', '..');
-const SH = path.join(PUB, '启动北风.sh');
+const SH = path.join(PUB, '启动纸鸢.sh');
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; } else { fail++; console.log('  ✗ ' + name); } }
 
@@ -21,7 +21,7 @@ ok('带 set -u（严格模式）', /set -u/.test(src));
 
 /* ② 引擎探测：真跑一句看输出，不认假别名 */
 ok('探测 python3/python 两个名字', /for c in python3 python/.test(src));
-ok('真探测认 bfok 输出', /bfok/.test(src) && /grep -q bfok/.test(src));
+ok('真探测认 pkok 输出', /pkok/.test(src) && /grep -q pkok/.test(src));
 ok('缺 python3 给人话提示', /xcode-select --install/.test(src) && /包管理器装 python3/.test(src));
 
 /* ③ 端口顺延 8791→8811，python 自己探 */
@@ -53,7 +53,7 @@ ok('bash -n 语法通过', syn.status === 0);
 
 /* ⑧ 打包清单含 sh */
 const pack = fs.readFileSync(path.join(HERE, '..', 'pack.mjs'), 'utf8');
-ok('pack 清单含 启动北风.sh', /'启动北风\.sh'/.test(pack));
+ok('pack 清单含 启动纸鸢.sh', /'启动纸鸢\.sh'/.test(pack));
 
 console.log('\n=== macOS/Linux 启动器: ' + pass + ' pass / ' + fail + ' fail ===');
 process.exit(fail ? 1 : 0);

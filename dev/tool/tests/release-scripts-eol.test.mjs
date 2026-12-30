@@ -20,7 +20,7 @@ const PUB = path.dirname(ROOT);
 
 /* 要检查的批处理：Windows 双击执行的都在内。
    sh 是给 POSIX 的，LF 才对，不在此列。 */
-const BATS = ['一键启动北风.bat', '启动北风.bat', '诊断北风.bat', '校验文件.bat',
+const BATS = ['一键启动纸鸢.bat', '启动纸鸢.bat', '诊断纸鸢.bat', '校验文件.bat',
   '安装环境.bat', '创建桌面快捷方式.bat'];
 
 for (const name of BATS) {
@@ -43,7 +43,7 @@ for (const name of BATS) {
   const p = path.join(PUB, name);
   if (!fs.existsSync(p)) continue;
   const s = fs.readFileSync(p, 'utf8');
-  const m = s.match(/北风V[0-9A-Za-z.\-]+\.html/g);
+  const m = s.match(/纸鸢V[0-9A-Za-z.\-]+\.html/g);
   if (m) for (const x of m) refs.push([name, x]);
 }
 const uniq = [...new Set(refs.map((r) => r[1]))];

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /* 内嵌服务「单一真源」同步器（A1）
    ------------------------------------------------------------
-   真源：仓库根 北风服务.py（功能最全的参考实现）
-   目标：启动北风.sh  的 Python 内嵌块（heredoc，'PYEOF' 起止）
-         启动北风.bat 的 ::PY_ENGINE_BELOW … ::NODE_ENGINE_BELOW 段
+   真源：仓库根 纸鸢服务.py（功能最全的参考实现）
+   目标：启动纸鸢.sh  的 Python 内嵌块（heredoc，'PYEOF' 起止）
+         启动纸鸢.bat 的 ::PY_ENGINE_BELOW … ::NODE_ENGINE_BELOW 段
    Node / PowerShell 引擎是独立语言实现，不由本脚本生成（契约由
    tests/service-parity.test.mjs 对齐）。
 
@@ -18,9 +18,9 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
-const SRC = path.join(REPO, '北风服务.py');
-const SH = path.join(REPO, '启动北风.sh');
-const BAT = path.join(REPO, '启动北风.bat');
+const SRC = path.join(REPO, '纸鸢服务.py');
+const SH = path.join(REPO, '启动纸鸢.sh');
+const BAT = path.join(REPO, '启动纸鸢.bat');
 const ENGINE = path.join(REPO, 'dev', 'tool', '_dataserver_engine.py');
 const CHECK = process.argv.includes('--check');
 
@@ -37,11 +37,11 @@ function syncSh(canon) {
   const lines = raw.split('\n');
   const a = lines.findIndex((l) => /<<'PYEOF'/.test(l));
   const b = lines.findIndex((l, i) => i > a && l.trim() === 'PYEOF');
-  if (a < 0 || b < 0) throw new Error('启动北风.sh 找不到 heredoc 标记（<<\'PYEOF\' … PYEOF）');
+  if (a < 0 || b < 0) throw new Error('启动纸鸢.sh 找不到 heredoc 标记（<<\'PYEOF\' … PYEOF）');
   const body = norm(canon, '\n').split('\n');
   body.pop();                                   /* 末尾换行由 join 后的换行复原 */
   const out = lines.slice(0, a + 1).concat(body, lines.slice(b)).join('\n');
-  return { file: SH, changed: out !== raw, out, label: '启动北风.sh ← 北风服务.py' };
+  return { file: SH, changed: out !== raw, out, label: '启动纸鸢.sh ← 纸鸢服务.py' };
 }
 
 function syncBat(canon) {
@@ -50,11 +50,11 @@ function syncBat(canon) {
   const lines = raw.split(eol);
   const a = lines.findIndex((l) => l.trim() === '::PY_ENGINE_BELOW');
   const b = lines.findIndex((l, i) => i > a && l.trim() === '::NODE_ENGINE_BELOW');
-  if (a < 0 || b < 0) throw new Error('启动北风.bat 找不到 ::PY_ENGINE_BELOW / ::NODE_ENGINE_BELOW 标记');
+  if (a < 0 || b < 0) throw new Error('启动纸鸢.bat 找不到 ::PY_ENGINE_BELOW / ::NODE_ENGINE_BELOW 标记');
   const body = norm(canon, eol).split(eol);
   body.pop();
   const out = lines.slice(0, a + 1).concat(body, lines.slice(b)).join(eol);
-  return { file: BAT, changed: out !== raw, out, label: '启动北风.bat ← 北风服务.py' };
+  return { file: BAT, changed: out !== raw, out, label: '启动纸鸢.bat ← 纸鸢服务.py' };
 }
 
 let canon;
@@ -68,7 +68,7 @@ function syncEngine(canon) {
   let cur = '';
   try { cur = fs.readFileSync(ENGINE, 'utf8'); } catch (e) {}
   const out = norm(canon, '\n');
-  return { file: ENGINE, changed: out !== cur, out, label: 'dev/tool/_dataserver_engine.py ← 北风服务.py' };
+  return { file: ENGINE, changed: out !== cur, out, label: 'dev/tool/_dataserver_engine.py ← 纸鸢服务.py' };
 }
 const jobs = [syncSh(canon), syncBat(canon), syncEngine(canon)];
 let drift = 0;

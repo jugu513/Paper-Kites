@@ -8,7 +8,7 @@ import { TXT } from '../patch.mjs';
 const require = createRequire(import.meta.url);
 const t = makeTally();
 const ssrf = require('../_ssrf.cjs');
-const py = fs.readFileSync(new URL('../../../北风服务.py', import.meta.url), 'utf8');
+const py = fs.readFileSync(new URL('../../../纸鸢服务.py', import.meta.url), 'utf8');
 const html = fs.readFileSync(TXT, 'utf8');
 
 const bad = ['172.16.0.1', '100.64.0.1', '0.0.0.0', '::ffff:127.0.0.1', '2130706433',

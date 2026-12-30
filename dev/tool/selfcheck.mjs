@@ -73,7 +73,7 @@ const fails = [];         // 闸门失败 → 卡签字
 const reportWarns = [];   // 报告异常 → 只提示
 const gateFail = (id, msg) => { if (isGate(id)) fails.push(id + ': ' + msg); else reportWarns.push(id + '(非白名单): ' + msg); };
 
-say('══ 北风 交付前自检 · 唯一签字入口 · ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' ══');
+say('══ 纸鸢 交付前自检 · 唯一签字入口 · ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' ══');
 say('   node ' + process.version + ' · ' + process.platform + ' ' + process.arch);
 say('   闸门白名单：' + GATE_WHITELIST.join(' · '));
 say('');

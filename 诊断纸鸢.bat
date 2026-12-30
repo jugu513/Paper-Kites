@@ -1,20 +1,20 @@
 @echo off
 chcp 65001 >nul
-title 北风 · 一键诊断
+title 纸鸢 · 一键诊断
 cd /d "%~dp0"
 setlocal enabledelayedexpansion
 rem ═══════════════════════════════════════════════════════════════
-rem  北风 · 一键诊断（预案工具）
+rem  纸鸢 · 一键诊断（预案工具）
 rem  只读检查、不改任何数据：自带运行时 / 端口占用 / 服务是否在线 /
 rem  HTML 是否完整 / 令牌与日志。把结果打印出来，照着提示处理即可。
 rem ═══════════════════════════════════════════════════════════════
 set "APPDIR=%~dp0程序"
 set "PYEXE=%APPDIR%\运行时\python\python.exe"
-set "APP=%APPDIR%\北风V0.1.0-Preview.html"
-set "GUARD=%APPDIR%\北风服务.py"
+set "APP=%APPDIR%\纸鸢V0.1.0.html"
+set "GUARD=%APPDIR%\纸鸢服务.py"
 
 echo.
-echo  ═════════════ 北风诊断报告 ═════════════
+echo  ═════════════ 纸鸢诊断报告 ═════════════
 echo  时间：%DATE% %TIME%
 echo.
 
@@ -31,11 +31,11 @@ if exist "%PYEXE%" (echo   [OK] 自带运行时 python.exe 存在) else (echo   
 echo.
 echo 【2】自带运行时能否运行
 if exist "%PYEXE%" (
-  "%PYEXE%" -c "import sys;sys.stdout.write('bfok')" >nul 2>&1
+  "%PYEXE%" -c "import sys;sys.stdout.write('pkok')" >nul 2>&1
   if not errorlevel 1 (echo   [OK] 自带运行时可运行) else (echo   [X]  自带运行时启动失败 → 见下方回退方案)
 ) else (
   echo   [-] 无自带运行时，将检查系统 Python
-  where python >nul 2>&1 && echo   [OK] 系统有 python（可走兼容启动器 启动北风.bat） || echo   [X]  系统也没 python
+  where python >nul 2>&1 && echo   [OK] 系统有 python（可走兼容启动器 启动纸鸢.bat） || echo   [X]  系统也没 python
 )
 
 echo.
@@ -58,8 +58,8 @@ set "TOKENF="
 set "LOGF="
 if exist "%~dp0.bfctl-token" set "TOKENF=%~dp0.bfctl-token"
 if exist "%~dp0程序\.bfctl-token" set "TOKENF=%~dp0程序\.bfctl-token"
-if exist "%~dp0北风服务.log" set "LOGF=%~dp0北风服务.log"
-if exist "%~dp0程序\北风服务.log" set "LOGF=%~dp0程序\北风服务.log"
+if exist "%~dp0纸鸢服务.log" set "LOGF=%~dp0纸鸢服务.log"
+if exist "%~dp0程序\纸鸢服务.log" set "LOGF=%~dp0程序\纸鸢服务.log"
 if defined TOKENF (echo   [OK] 控制令牌已生成：!TOKENF!) else (echo   [-] 尚无控制令牌（服务没启动过，正常）)
 if defined LOGF (
   echo   [OK] 服务日志存在，最近 5 行：
@@ -71,10 +71,10 @@ if defined LOGF (
 echo.
 echo  ═════════════ 诊断结束 ═════════════
 echo  常见处理：
-echo   · 端口被占用 → 关掉占用程序，或直接用「一键启动北风.bat」（会自动顺延端口）
-echo   · 浏览器没弹 → 双击「打开北风.url」，或复制窗口里打印的地址到浏览器
-echo   · 自带运行时坏 → 双击「程序\启动北风.bat」走系统 Python/Node 兼容启动
-echo   · 仍不行 → 把上面报告截图，连同「北风·本机服务」窗口内容一起反馈
+echo   · 端口被占用 → 关掉占用程序，或直接用「一键启动纸鸢.bat」（会自动顺延端口）
+echo   · 浏览器没弹 → 双击「打开纸鸢.url」，或复制窗口里打印的地址到浏览器
+echo   · 自带运行时坏 → 双击「程序\启动纸鸢.bat」走系统 Python/Node 兼容启动
+echo   · 仍不行 → 把上面报告截图，连同「纸鸢·本机服务」窗口内容一起反馈
 echo.
 pause
 exit /b 0

@@ -20,9 +20,9 @@ const ok = (name, cond, extra) => {
   else { t.fail++; console.log('  ✗ ' + name + (extra ? ' — ' + extra : '')); }
 };
 
-const canon = fs.readFileSync(path.join(PUB, '北风服务.py'), 'utf8');
-const shRaw = fs.readFileSync(path.join(PUB, '启动北风.sh'), 'utf8');
-const batRaw = fs.readFileSync(path.join(PUB, '启动北风.bat'), 'utf8');
+const canon = fs.readFileSync(path.join(PUB, '纸鸢服务.py'), 'utf8');
+const shRaw = fs.readFileSync(path.join(PUB, '启动纸鸢.sh'), 'utf8');
+const batRaw = fs.readFileSync(path.join(PUB, '启动纸鸢.bat'), 'utf8');
 const bat = batRaw.replace(/\r\n/g, '\n');
 const shLines = shRaw.split('\n');
 const a0 = shLines.findIndex((l) => /<<'PYEOF'/.test(l));
@@ -148,7 +148,7 @@ async function runOne(name, kind, code, port) {
   const dataDir = path.join(tmp, 'data_' + port);
   fs.mkdirSync(dataDir, { recursive: true });
   const pr = spawn(kind === 'py' ? hasPy : process.execPath, [f, String(port), htmlFile, tmp], {
-    env: Object.assign({}, process.env, { BEIFENG_DATA_DIR: dataDir }), stdio: 'ignore',
+    env: Object.assign({}, process.env, { ZHIYUAN_DATA_DIR: dataDir }), stdio: 'ignore',
   });
   try {
     const boot = await up(port);

@@ -7,9 +7,9 @@ import { makeTally } from '../harness.mjs';
 const require = createRequire(import.meta.url);
 const t = makeTally();
 const rd = p => fs.readFileSync(new URL('../../../' + p, import.meta.url), 'utf8');
-const py = rd('北风服务.py');
+const py = rd('纸鸢服务.py');
 const core = rd('dev/tool/_dataserver_core.cjs');
-const bat = rd('启动北风.bat');
+const bat = rd('启动纸鸢.bat');
 const ssrf = require('../_ssrf.cjs');
 const ch = rd('dev/src/script/044.js');
 

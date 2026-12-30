@@ -3,7 +3,7 @@
    加整轮互斥锁；并发时后来者等待而非跳过。静态锁 + Python 真并发桩。
 
    2026-12-15：断言目标从已删除的 dev/guard/ 副本改为交付物
-   仓库根的 北风服务.py —— 那才是实际运行、随绿色包分发的那份。
+   仓库根的 纸鸢服务.py —— 那才是实际运行、随绿色包分发的那份。
    原先锁只存在于从不运行的基准副本里，交付物本身缺锁却无人看守：
    真实并发实测交付物版同时进入峰值 6、交错 17 次，基准版峰值 1、交错 0。
    修复后交付物已补上 _plan_run_lock，本测试改为守住它，防止再次退化。 */
@@ -13,7 +13,7 @@ import { ROOT } from '../patch.mjs';
 import { execFileSync } from 'node:child_process';
 
 const PUB = path.dirname(ROOT);
-const guardPath = path.join(PUB, '北风服务.py');
+const guardPath = path.join(PUB, '纸鸢服务.py');
 const g = fs.existsSync(guardPath) ? fs.readFileSync(guardPath, 'utf8') : '';
 let pass = 0, fail = 0;
 const ok = (n, c) => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n); } };

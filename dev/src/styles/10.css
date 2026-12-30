@@ -431,8 +431,11 @@ body[data-ui="gazette"] .bs-trash-link:hover { background: var(--bg-input); }
 body[data-ui="gazette"] .bs-trash-link[hidden] { display: none; }
 body[data-ui="gazette"] .bs-trash-link:not([hidden]) { margin-left: 8px; }
 body[data-ui="gazette"] .onboard-bar {
-  position: fixed; left: 50%; bottom: calc(var(--bar-h) + 14px); transform: translateX(-50%);
-  z-index: var(--z-float); max-width: calc(100vw - 24px);
+  position: fixed; left: calc(76px + 18px); bottom: 18px;
+  z-index: var(--z-float); max-width: min(620px, calc(100vw - 120px));
+}
+@media (max-width: 1023px) {
+  body[data-ui="gazette"] .onboard-bar { left: 50%; bottom: calc(var(--bar-h) + 14px); transform: translateX(-50%); max-width: calc(100vw - 24px); }
 }
 body[data-ui="gazette"] .onboard-bar[hidden] { display: none; }
 body[data-ui="gazette"] .onboard-bar__inner {
@@ -1144,12 +1147,17 @@ body[data-ui="gazette"] .pane-tab__n[hidden] { display: none; }
 body[data-ui="gazette"] .pane-tab__n.is-alert { background: var(--danger-bg); color: var(--danger-ink); }
 body[data-ui="gazette"] .pane-view { display: block; }
 body[data-ui="gazette"] .wb-nav__item {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-xs);
+  display: flex; align-items: center; justify-content: flex-start; gap: 9px;
+  width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-xs);
   background: transparent; color: var(--text-dim); font-size: 13px;
   cursor: pointer; text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
+body[data-ui="gazette"] .wb-nav__ico { width: 20px; height: 20px; flex: 0 0 20px; display: flex; align-items: center; justify-content: center; opacity: .82; }
+body[data-ui="gazette"] .wb-nav__ico svg { width: 18px; height: 18px; }
+body[data-ui="gazette"] .wb-nav__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+body[data-ui="gazette"] .wb-nav__txt b { font-weight: 600; font-size: 13px; color: inherit; }
+body[data-ui="gazette"] .wb-nav__txt small { font-size: 10.5px; color: var(--text-weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body[data-ui="gazette"] .wb-nav__item:hover { background: var(--bg-input); color: var(--text); }
 body[data-ui="gazette"] .wb-nav__item[aria-current="page"] { background: var(--bg-input); color: var(--accent-ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
 body[data-ui="gazette"] .noise-grid button[aria-pressed="true"] {

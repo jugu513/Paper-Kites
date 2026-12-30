@@ -401,8 +401,8 @@ BF.trash = (function () {
        那是回执与事实不符，残留数据在界面上无处可寻。 */
     const _r = await BF.app._doDelete(String(it.meta.id));
     if (!_r || _r.ok !== true) {
-      BF.noti.warn('《' + BF.dom.esc(titleOf(it.meta)) + '》删除未完成：有 ' + ((_r && _r.failed) || 1) + ' 步清理失败，残留数据会在下次启动时自动清理，原因见运维台。',
-        { action: { label: '查看运维台', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('logs'); } catch (e) { BF.err.report('trash.purgeToLog', e); } } } });
+      BF.noti.warn('《' + BF.dom.esc(titleOf(it.meta)) + '》删除未完成：有 ' + ((_r && _r.failed) || 1) + ' 步清理失败，残留数据会在下次启动时自动清理，原因见「数据与修复」。',
+        { action: { label: '查看日志', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('logs'); } catch (e) { BF.err.report('trash.purgeToLog', e); } } } });
     } else {
       BF.noti.success('已彻底删除《' + BF.dom.esc(titleOf(it.meta)) + '》');
     }
@@ -440,8 +440,8 @@ BF.trash = (function () {
        失败那本的正文会留在库里（下次启动由 BF.heal.repairOrphans 收走），
        但用户有权知道这一本没删干净、以及去哪儿看原因。 */
     if (failed.length) {
-      BF.noti.warn('回收站清空未完成：成功 ' + n + ' 本，失败 ' + failed.length + ' 本。失败那本的残留章节会在下次启动时自动清理，原因见运维台。',
-        { action: { label: '查看运维台', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('logs'); } catch (e) { BF.err.report('trash.emptyToLog', e); } } } });
+      BF.noti.warn('回收站清空未完成：成功 ' + n + ' 本，失败 ' + failed.length + ' 本。失败那本的残留章节会在下次启动时自动清理，原因见「数据与修复」。',
+        { action: { label: '查看日志', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('logs'); } catch (e) { BF.err.report('trash.emptyToLog', e); } } } });
     } else {
       BF.noti.success('回收站已清空，彻底删除 ' + n + ' 本');
     }

@@ -663,7 +663,7 @@ BF.library._commitBookToShelf = async function (book) {
 /* 正文一条没落进去的统一告警：三通道文案一致，入口不同只决定要不要先关遮罩。 */
 BF.library._bodyFailNotice = function (name) {
   BF.noti.error('《' + BF.dom.esc(name) + '》正文写入失败（存储不可用或空间不足），本书未加入书架。可释放空间后重试。',
-    { action: { label: '查看运维台', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('data'); } catch (e) { BF.err.report('import.bodyfail.toLog', e); } } } });
+    { action: { label: '查看数据与备份', run: function () { try { if (BF.workbench && BF.workbench.open) BF.workbench.open('data'); } catch (e) { BF.err.report('import.bodyfail.toLog', e); } } } });
 };
 BF.library._listOpfsBookIds = async function () {
   try {

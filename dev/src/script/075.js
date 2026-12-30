@@ -466,7 +466,7 @@ BF.reader.chapterManager = function () {
       render();
       await refreshTitles();
       BF.noti.success('已更新分章（' + chapters.length + ' 章）');
-    } catch (e) { BF.err.report('chapterManager.apply', e); BF.noti.error((e && e.userMessage) || '分章更新失败，见运维台'); }
+    } catch (e) { BF.err.report('chapterManager.apply', e); BF.noti.error((e && e.userMessage) || '分章更新失败，见「数据与修复」'); }
   };
   hbtns.querySelector('#cm-close').onclick = close;
   hbtns.querySelector('#cm-auto').onclick = async function () {

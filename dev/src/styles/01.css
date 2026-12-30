@@ -654,9 +654,14 @@ body.reduce-motion input[type="range"]::-moz-range-thumb { transition: none; }
 .bs-trash-link:not([hidden]) { margin-left: 8px; }
 /* 首启引导浮条：固定底部居中，不挤占页面布局；窄屏换行自适应 */
 .onboard-bar {
-  position: fixed; left: 50%; bottom: calc(var(--bar-h) + 14px); transform: translateX(-50%);
-  z-index: var(--z-float); max-width: calc(100vw - 24px);
+  position: fixed; left: calc(76px + 18px); bottom: 18px;
+  z-index: var(--z-float); max-width: min(620px, calc(100vw - 120px));
 }
+@media (max-width: 1023px) {
+  .onboard-bar { left: 50%; bottom: calc(var(--bar-h) + 14px); transform: translateX(-50%); max-width: calc(100vw - 24px); }
+}
+body:has(#page-mine:not([hidden])) .onboard-bar,
+body:has(#page-notes:not([hidden])) .onboard-bar { display: none; }
 .onboard-bar[hidden] { display: none; }
 .onboard-bar__inner {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
@@ -1568,14 +1573,20 @@ body.reduce-motion .pk-panel__tab:active { transform: none; }
    style.background/color/fontWeight —— 同一状态两处写，且内联值不随主题与皮肤变。
    统一收进类：配色走令牌，状态只由 aria-current 一处驱动。 */
 .wb-nav__item {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-sm);
+  display: flex; align-items: center; justify-content: flex-start; gap: 9px;
+  width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-sm);
   background: transparent; color: var(--text-dim); font-size: 13px;
   cursor: pointer; text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .wb-nav__item:hover { background: var(--bg-input); color: var(--text); }
-.wb-nav__item[aria-current="page"] { background: var(--bg-input); color: var(--accent-ink); font-weight: 600; }
+.wb-nav__item[aria-current="page"] { background: var(--bg-input); color: var(--accent-ink); }
+.wb-nav__ico { width: 20px; height: 20px; flex: 0 0 20px; display: flex; align-items: center; justify-content: center; opacity: .82; }
+.wb-nav__ico svg { width: 18px; height: 18px; }
+.wb-nav__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wb-nav__txt b { font-weight: 600; font-size: 13px; color: inherit; }
+.wb-nav__txt small { font-size: 10.5px; color: var(--text-weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-nav__item .pane-tab__n { flex: 0 0 auto; }
 /* 环境音按钮的按下态：JS 侧 classList.toggle 必须在这里有对应规则，
    否则点了也没任何反应。让 aria-pressed 有可见结果。 */
 .noise-grid button[aria-pressed="true"] {

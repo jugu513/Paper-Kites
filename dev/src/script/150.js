@@ -84,7 +84,7 @@ BF.topStatus = (function () {
         BF.topStatus._tasksOff = BF.jobs.onChange(function () {
           BF.topStatus.paintTasks();
           /* 任务面板若正开着，同步刷新明细（秒数/详情会变） */
-          if (BF.workbench && BF.sheet && BF.sheet.isOpen && BF.sheet.isOpen(BF.workbench.PANEL_ID) && BF.workbench.isSec('tasks')) {
+          if (BF.sheet && BF.sheet.isOpen && BF.sheet.isOpen('bf-tasks-panel')) {
             BF.topStatus.paintTasksBody();
           }
         });
@@ -103,11 +103,17 @@ BF.topStatus = (function () {
       if (nn) nn.textContent = n;
     });
   }
-  /* 任务中心（点芯片展开）。走 BF.sheet，Esc 可关。
-     「任务」是工作台的一栏——这里只切栏，内容渲染由
-     BF.workbench 承担。 */
+  /* 任务中心（点芯片展开）。工作台收成两栏后自带独立浮窗，
+     内容渲染仍由 paintTasksBody 承担，Esc 可关。 */
+  const TASKS_PANEL_ID = 'bf-tasks-panel';
   function openTasks() {
-    BF.workbench.open('tasks');
+    if (!document.getElementById(TASKS_PANEL_ID)) {
+      BF._panel(TASKS_PANEL_ID, '后台任务', {
+        cls: 'dlg-shell', cssText: '--dlg-w:min(640px,94vw);--dlg-maxh:80vh',
+        label: '后台任务', bodyId: 'bf-tasks-body'
+      });
+    }
+    BF.sheet.open(TASKS_PANEL_ID, { render: paintTasksBody });
   }
   function paintTasksBody() {
     const body = document.getElementById('bf-tasks-body');

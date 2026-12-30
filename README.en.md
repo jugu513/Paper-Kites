@@ -12,8 +12,8 @@ Paper Kites puts a bookshelf, reader, notes, read-aloud, reading cards, yearly r
 
 | Way to open | File | Size | Notes |
 |---|---|---|---|
-| Windows portable (recommended) | [`纸鸢V0.1.0-win.zip`](https://github.com/jugu513/Paper-Kites/releases/latest/download/纸鸢V0.1.0-win.zip) | 11.8 MB | Unzip and double-click `一键启动纸鸢.bat`; bundled Python runtime, no registry writes, data in `data/` beside the launcher |
-| Single file | [`纸鸢V0.1.0.html`](https://github.com/jugu513/Paper-Kites/releases/latest/download/纸鸢V0.1.0.html) | 3.3 MB | Open in any modern browser; data stays in the browser |
+| Windows portable (recommended) | [`V0.1.0-Windows-Green-Portable.zip`](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable.zip) | 11.8 MB | Unzip and double-click `一键启动纸鸢.bat`; bundled Python runtime, no registry writes, data in `data/` beside the launcher |
+| Single file | [`V0.1.0.html`](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0.html) | 3.3 MB | Open in any modern browser; data stays in the browser |
 
 ## Features
 

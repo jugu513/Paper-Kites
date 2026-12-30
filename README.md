@@ -12,8 +12,8 @@
 
 | 打开方式 | 文件 | 大小 | 说明 |
 |---|---|---|---|
-| Windows 绿色免安装版（推荐） | [`纸鸢V0.1.0-win.zip`](https://github.com/jugu513/Paper-Kites/releases/latest/download/纸鸢V0.1.0-win.zip) | 11.8 MB | 解压后双击 `一键启动纸鸢.bat`，自带 Python 运行时，不写注册表，数据落在解压目录的 `data/` |
-| 单文件 HTML | [`纸鸢V0.1.0.html`](https://github.com/jugu513/Paper-Kites/releases/latest/download/纸鸢V0.1.0.html) | 3.3 MB | 不装，浏览器打开即用，数据存在浏览器里 |
+| Windows 绿色免安装版（推荐） | [`V0.1.0-Windows-Green-Portable.zip`](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable.zip) | 11.8 MB | 解压后双击 `一键启动纸鸢.bat`，自带 Python 运行时，不写注册表，数据落在解压目录的 `data/` |
+| 单文件 HTML | [`V0.1.0.html`](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0.html) | 3.3 MB | 不装，浏览器打开即用，数据存在浏览器里 |
 
 ## 开始使用
 

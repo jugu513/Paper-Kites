@@ -26,25 +26,20 @@
   BF.commands.register({ id: 'ws.noise', label: '白噪音', keywords: 'noise 白噪音 环境音', cat: '工具', run: function () { BF.wsUI.toggleNoise(); } });
   BF.commands.register({ id: 'stats.open', label: '阅读统计', keywords: 'stats 统计 热力图', cat: '工具', run: function () { BF.wsUI.toggleStats(); } });
   BF.commands.register({ id: 'noti.center', label: '通知中心', keywords: 'noti 通知 消息', cat: '工具', run: function () { BF.wsUI.openNotiCenter(); } });
-  /* 工具 / 工作台各栏入口补全：除番茄钟 / 白噪音 / 阅读统计 /
-     通知中心等单点命令外，还要有工作台面板总入口与
-     七个栏、工具面板总入口、跨书搜索、提示词
-     预设、设置「更新日志」节，保证这些都能被搜到。 */
-  BF.commands.register({ id: 'wb.open', label: '工作台', keywords: 'workbench 工作台 数据 运维 统计 任务 通知', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open(); } });
-  BF.commands.register({ id: 'wb.data', label: '工作台：数据', keywords: 'workbench 数据 备份 基地 存储 环境 快照', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('data'); } });
-  BF.commands.register({ id: 'wb.logs', label: '工作台：日志', keywords: 'workbench 日志 log 运行时', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('logs'); } });
-  BF.commands.register({ id: 'wb.runtime', label: '工作台：进程', keywords: 'workbench 进程 运行时 runtime worker 能力', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('runtime'); } });
-  BF.commands.register({ id: 'wb.diag', label: '工作台：诊断', keywords: 'workbench 诊断 运维台 概览 存储 工具 修复', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('diag'); } });
-  BF.commands.register({ id: 'wb.stats', label: '工作台：统计', keywords: 'workbench 统计 热力图 阅读 时长', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('stats'); } });
-  BF.commands.register({ id: 'wb.tasks', label: '工作台：任务', keywords: 'workbench 任务 后台 进度 取消', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('tasks'); } });
-  BF.commands.register({ id: 'wb.noti', label: '工作台：通知', keywords: 'workbench 通知 消息 历史', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('noti'); } });
+  /* 工具 / 工作台入口：工作台收为「数据与备份」「修复与反馈」两栏，
+     日志 / 进程 / 诊断报告 / 修复均为后者的栏内子页签，统计 / 通知 / 任务
+     另有独立入口（stats.open / noti.center / 顶栏任务芯片）。 */
+  BF.commands.register({ id: 'wb.open', label: '数据与修复', keywords: 'workbench 工作台 数据 备份 修复 诊断 日志', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open(); } });
+  BF.commands.register({ id: 'wb.data', label: '数据与备份', keywords: 'workbench 数据 备份 基地 存储 环境 快照', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('data'); } });
+  BF.commands.register({ id: 'wb.repair', label: '修复与反馈', keywords: 'workbench 修复 诊断报告 快捷键 日志 进程 异常 自愈', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('repair'); } });
+  BF.commands.register({ id: 'wb.logs', label: '运行日志', keywords: 'workbench 日志 log 异常', cat: '工具', run: function () { if (BF.workbench) BF.workbench.open('logs'); } });
   BF.commands.register({ id: 'tools.open', label: '工具面板', keywords: 'tools 工具 番茄钟 白噪音 专注 环境音', cat: '工具', run: function () { if (BF.tools) BF.tools.open(); } });
   BF.commands.register({ id: 'across.open', label: '跨书搜索', keywords: 'across 跨书 搜索 正文 全文 检索', cat: '阅读', run: function () { BF.library.openAcrossSearch(); } });
   BF.commands.register({ id: 'ai.prompts', label: '提示词预设', keywords: 'ai prompt 提示词 预设 编辑', cat: 'AI', run: function () { if (BF.ai && BF.ai.promptEditor) BF.ai.promptEditor.open(); } });
   BF.commands.register({ id: 'help.changelog', label: '使用手册 · 更新日志', keywords: '更新日志 changelog 版本 手册 使用手册', cat: '帮助', run: function () { if (BF.help) BF.help.open('changelog'); } });
-  /* 运维台入口（BF.diag）：本条关键词不含「基地」——两个面板职责分家、
-     各有各的入口，挂了会让搜「基地」误开到运维台。 */
-  BF.commands.register({ id: 'diag.open', label: '打开运维台', keywords: '运维台 diag 日志 错误 异常 健康度 修复 自愈 运行时 进程 worker 任务 模块', cat: '数据', run: function () { BF.diag && BF.diag.open(); } });
+  /* 诊断入口（BF.diag → 工作台「修复与反馈」栏）：
+     关键词不含「基地」，免得搜「基地」误开到修复栏。 */
+  BF.commands.register({ id: 'diag.open', label: '数据与修复', keywords: 'diag 诊断 日志 错误 异常 健康度 修复 自愈 运行时 进程 worker', cat: '数据', run: function () { BF.diag && BF.diag.open(); } });
   BF.commands.register({ id: 'workshop.make', label: '文本制作书籍', keywords: 'workshop 工坊 制作 文本 新建书', cat: '数据', run: function () { BF.workshop && BF.workshop.open(); } });
   BF.commands.register({ id: 'workshop.author', label: '批量设置作者', keywords: 'workshop 工坊 批量 作者', cat: '数据', run: function () { BF.workshop && BF.workshop.batchAuthor(); } });
   /* base.open 的关键词里不挂「日志」：基地面板不承担日志职责，

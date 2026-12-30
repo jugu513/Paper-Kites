@@ -58,24 +58,22 @@ BF.diag = (function () {
   function dot(tone) { return '<span class="pane-dot' + (tone ? ' is-' + tone : '') + '"></span>'; }
 
   /* ============ 面板骨架 ============
-     运维台不自建浮窗——骨架与栏导航由
+     诊断不自建浮窗——骨架与两栏导航由
      BF.workbench 提供（头部健康胶囊 / 版本胶囊随栏保留，
-     footer 的「数据修复」「打开基地」由工作台底栏以
+     footer 的「数据修复」「打开数据」由工作台底栏以
      data-diag-t / data-diag-gobase 委托承担，图标经
      ICON_FIX / ICON_BASE 导出保持单源）。此处只保留
-     「打开」语义：日志 / 进程直达工作台对应顶级栏，
-     其余子页（概览 / 存储 / 工具）进「诊断」栏。 */
+     「打开」语义：日志 / 进程 / 概览 / 存储 / 工具统一进
+     「修复与反馈」栏，作为栏内子页签直达。 */
   function open(tab) {
     if (tab) S.tab = tab;
     if (S.tab !== 'logs' && S.tab !== 'runtime') _sub = S.tab;
-    if (S.tab === 'logs' || S.tab === 'runtime') BF.workbench.open(S.tab);
-    else BF.workbench.open('diag');
+    BF.workbench.open('repair');
   }
-  /* 入口是切换。运维台本身已是工作台的一栏，
-     关不关要看工作台正显示哪一栏 —— 判据用 workbench.toggle，不在这里另算一份。 */
+  /* 入口是切换。诊断本身在工作台「修复与反馈」栏内，
+     关不关看工作台正显示哪一栏 —— 判据用 workbench.toggle，不在这里另算一份。 */
   function toggle(tab) {
-    const t = tab || S.tab;
-    const sec = (t === 'logs' || t === 'runtime') ? t : 'diag';
+    const sec = BF.workbench.normSec('repair');
     if (BF.sheet.closable(BF.workbench.PANEL_ID, sec)) { BF.sheet.close(BF.workbench.PANEL_ID); return false; }
     open(tab); return true;   /* 走 open() 才保留子页 _sub 的记账 */
   }
@@ -246,7 +244,7 @@ BF.diag = (function () {
        这里只留一个入口 + 份数提示，不重复渲染一套备份列表 ——
        两处各渲染一次意味着用户删了一份、另一处还显示着。 */
     h += '<div class="pane-sec pane-sec-gap">自动备份' +
-      '<span class="pane-sec__act"><button class="btn btn-xs" data-diag-gobase="backup">打开基地</button></span></div>';
+      '<span class="pane-sec__act"><button class="btn btn-xs" data-diag-gobase="backup">打开数据</button></span></div>';
     const backups = BF.bk.list() || [];
     h += '<div class="pane-rows"><div class="pane-row">' +
       dot(backups.length ? 'ok' : 'warn') +
@@ -396,7 +394,7 @@ BF.diag = (function () {
       '<button class="btn btn-xs" data-diag-t="repair">执行</button></div>' +
       '</div>';
     h += '<div class="pane-hint">备份、导出、导入、清缓存与重置全部数据已收进<b>基地</b>，那里有完整列表与风险说明。' +
-      '<button class="btn btn-xs u-ml-6" data-diag-gobase >打开基地</button></div>';
+      '<button class="btn btn-xs u-ml-6" data-diag-gobase >打开数据</button></div>';
 
     h += '<div class="pane-sec pane-sec-gap">导出诊断报告</div>';
     h += '<div class="pane-rows"><div class="pane-row" style="flex-wrap:wrap">' +
@@ -429,10 +427,10 @@ BF.diag = (function () {
 
   /* ============ 渲染 ============
      渲染目标是工作台内容区 #wb-body。
-     仅在工作台处于运维相关栏（日志 / 进程 / 诊断）时
-     才重画，避免越栏覆盖统计 / 任务 / 通知栏的内容。
-     日志与进程栏不含子页签；诊断栏渲染自己的三个
-     子页签（概览 / 存储 / 工具）。 */
+     仅在工作台处于「修复与反馈」栏时才重画，
+     避免越栏覆盖「数据与备份」栏的内容。
+     日志 / 进程直达时不显示子页签；其余显示
+     BF.diag 的子页签（概览 / 存储 / 工具）。 */
   function render() {
     const body = document.getElementById('wb-body');
     if (!body) return;
@@ -569,11 +567,11 @@ BF.diag = (function () {
     if (tab) { BF.diag.state.tab = tab.dataset.diagTab; BF.diag.render(); return; }
     const go = t.closest('[data-diag-tabgo]');
     if (go) {
-      /* 日志 / 进程是工作台顶级栏，
-         跳转到它们 = 切换工作台栏；其余子页仍在诊断栏内切换 */
+      /* 日志 / 进程 / 其余子页同在「修复与反馈」栏内，
+         跳转即切 BF.diag 的子页签。 */
       const v = go.dataset.diagTabgo;
-      if (v === 'logs' || v === 'runtime') BF.workbench.open(v);
-      else { BF.diag.state.tab = v; BF.diag.render(); }
+      BF.diag.state.tab = v;
+      BF.workbench.open('repair');
       return;
     }
     const lv = t.closest('[data-diag-lv]');

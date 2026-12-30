@@ -809,27 +809,36 @@ BF.tools = (function () {
 })();
 
 /* ============================================================
-   工作台面板（五面板合一） ====================
-   基地（数据资产）/ 运维台 / 阅读统计 / 通知中心 / 后台任务
-   合为「工作台」一枚大面板：
-   左侧栏导航七栏 —— 数据 / 日志 / 进程 / 诊断 / 统计 / 任务 / 通知。
-   运维台的「日志」「进程」升为顶级栏，其余子页（概览 / 存储 / 工具）
-   收进「诊断」栏；基地的四个子页（总览 / 备份 / 存储 / 环境）整体进
-   「数据」栏。视图函数仍在 BF.base / BF.diag 内（render 改为
-   栏内容函数），此处只负责骨架与栏间调度。 */
+   工作台面板（两栏收编） ====================
+   原七栏（数据 / 日志 / 进程 / 诊断 / 统计 / 任务 / 通知）收成两栏：
+     · 数据与备份：基地四个子页（总览 / 备份 / 存储 / 环境），由 BF.base 渲染
+     · 修复与反馈：BF.diag 的子页签（工具 / 概览 / 存储 / 日志 / 进程），
+       数据修复、诊断报告导出、快捷键速查、异常日志与进程快照都在这一栏
+   统计 / 通知 / 任务早已是独立面板，不再借工作台承载。
+   旧 sec 名由 _normSec 归一，历史调用点不会落空。
+   ============================================================ */
 BF.workbench = (function () {
   const PANEL_ID = 'workbench-panel';
-  const S = { sec: 'data' };         /* 栏：data/logs/runtime/diag/stats/tasks/noti */
+  const S = { sec: 'data' };         /* 栏：data / repair */
   const NAV = [
-    { id: 'data', label: '数据' },
-    { id: 'logs', label: '日志', badge: 'logs' },
-    { id: 'runtime', label: '进程' },
-    { id: 'diag', label: '诊断' },
-    { id: 'stats', label: '统计' },
-    { id: 'tasks', label: '任务' },
-    { id: 'noti', label: '通知' },
+    { id: 'data', label: '数据与备份', desc: '总览 · 备份 · 存储 · 环境',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>' },
+    { id: 'repair', label: '修复与反馈', desc: '修复 · 报告 · 日志', badge: 'logs',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>' },
   ];
   const esc = function (s) { return BF.dom.esc(s); };
+
+  /* 旧栏名归一：data / base → data，其余（logs / runtime / diag / stats /
+     tasks / noti / repair）→ repair。同时把日志 / 进程直达请求落到
+     BF.diag 对应子页签，保证「查看日志」「查看进程」仍是直达而非多一步。 */
+  function _normSec(sec) {
+    if (sec === 'logs' || sec === 'runtime') {
+      if (BF.diag && BF.diag.state) BF.diag.state.tab = sec;
+      return 'repair';
+    }
+    if (sec === 'data' || sec === 'base') return 'data';
+    return 'repair';
+  }
 
   function ensure() {
     let el = document.getElementById(PANEL_ID);
@@ -838,16 +847,17 @@ BF.workbench = (function () {
     el.id = PANEL_ID;
     el.className = 'pk-panel';
     el.innerHTML =
-      '<header class="pk-panel__head"><span class="pk-panel__title">工作台</span>' +
-      /* 头部健康胶囊与版本：原运维台头部件（全局信号，随栏保留） */
+      '<header class="pk-panel__head"><span class="pk-panel__title">数据与修复</span>' +
+      /* 头部健康胶囊与版本：全局信号，随栏保留 */
       '<span class="diag-hpill u-pointer" id="diag-health" data-diag-tabgo="logs" title="错误健康度（点击查看日志）" ><i></i><span>检测中…</span></span>' +
       '<span class="diag-hpill" title="当前版本">V' + esc(BF.version || '') + '</span>' +
       '<div class="pk-panel__actions"><button class="pk-panel__close" data-wb-close data-panel-close aria-label="关闭">' + BF.dom.ICON_CLOSE + '</button></div></header>' +
       '<div style="display:flex;flex:1;min-height:0">' +
-      '<nav role="navigation" aria-label="工作台栏" style="width:150px;flex:0 0 150px;border-right:1px solid var(--border);padding:var(--sp-2);overflow-y:auto">' +
+      '<nav role="navigation" aria-label="数据与修复" class="wb-nav" style="width:186px;flex:0 0 186px;border-right:1px solid var(--border);padding:var(--sp-2);overflow-y:auto">' +
       NAV.map(function (n) {
         return '<button class="wb-nav__item" data-wb-sec="' + n.id + '">' +
-          '<span>' + esc(n.label) + '</span>' +
+          '<span class="wb-nav__ico">' + n.icon + '</span>' +
+          '<span class="wb-nav__txt"><b>' + esc(n.label) + '</b><small>' + esc(n.desc) + '</small></span>' +
           (n.badge ? '<span class="pane-tab__n" data-diag-tabn="' + n.badge + '" hidden></span>' : '') +
           '</button>';
       }).join('') + '</nav>' +
@@ -858,10 +868,7 @@ BF.workbench = (function () {
     el.querySelectorAll('[data-wb-close]').forEach(function (b) {
       b.addEventListener('click', function () { BF.sheet.close(PANEL_ID); });
     });
-    /* 左栏七栏导航点击处理器：切 S.sec + render 重绘
-       （render 内 paintNav/paintFoot 与各栏内容渲染，与
-       data-diag-tab / data-base-tab 委托链「切状态 + 重绘」
-       同语义）。按钮为原生 <button>，Tab 可聚焦、回车/空格激活。 */
+    /* 左栏导航点击：切 S.sec + render 重绘，与面板内子页签同语义。 */
     el.querySelectorAll('[data-wb-sec]').forEach(function (b) {
       b.addEventListener('click', function () {
         const sec = b.dataset.wbSec;
@@ -871,18 +878,15 @@ BF.workbench = (function () {
     return el;
   }
 
-  /* 左栏激活态：只写 aria-current，配色由 .wb-nav__item[aria-current="page"] 承担。
-     不直接改 style.background/color/fontWeight——内联声明的优先级高于
-     一切类选择器，皮肤（素）与主题档都覆盖不动它，切档时左栏颜色会留在旧值。 */
+  /* 左栏激活态只写 aria-current，配色由 .wb-nav__item[aria-current="page"] 承担。 */
   function paintNav() {
     document.querySelectorAll('[data-wb-sec]').forEach(function (b) {
       b.setAttribute('aria-current', b.dataset.wbSec === S.sec ? 'page' : 'false');
     });
   }
 
-  /* 底栏随栏切换：数据栏给备份快捷动作，诊断栏给修复 / 回基地，
-     其余栏只有关闭。动作按钮全部走既有事件委托（data-base-a /
-     data-diag-t / data-diag-gobase），不新增绑定路径。 */
+  /* 底栏随栏切换：数据栏给备份快捷动作，修复栏给修复 / 回数据。
+     所有动作走既有事件委托（data-base-a / data-diag-t / data-diag-gobase）。 */
   function paintFoot() {
     const f = document.getElementById('wb-foot');
     if (!f) return;
@@ -890,110 +894,48 @@ BF.workbench = (function () {
     if (S.sec === 'data') {
       acts = '<button class="btn btn-sm primary" data-base-a="backup">立即备份</button>' +
         '<button class="btn btn-sm" data-base-a="export">导出备份</button>';
-    } else if (S.sec === 'diag') {
-      /* 图标与标签取自 BF.diag 导出（单源），与运维台底栏一致 */
+    } else {
       acts = '<button class="btn btn-sm" data-diag-t="repair">' + (BF.diag && BF.diag.ICON_FIX || '') + '数据修复</button>' +
-        '<button class="btn btn-sm" data-diag-gobase="overview">' + (BF.diag && BF.diag.ICON_BASE || '') + '打开基地</button>';
+        '<button class="btn btn-sm" data-diag-gobase="overview">' + (BF.diag && BF.diag.ICON_BASE || '') + '打开数据</button>';
     }
-    /* 诚实声明 + 统一 close 委托：底栏「关闭」带 data-panel-close
-       走文档级委托，innerHTML 重绘后依然可点（就地绑监听会随重绘丢失）；
-       声明常驻底栏。 */
     f.innerHTML = acts + '<span class="topbar-spacer"></span>' +
       '<span style="font-size:11px;color:var(--warning-ink)">内置 API 密钥仅限本个人版本使用；导出/分享/上传即泄露</span>' +
       '<button class="btn btn-sm" data-wb-close data-panel-close>关闭</button>';
   }
 
-  /* 统计栏：只出骨架，内容渲染由 BF.statsPanel 承担 */
-  function renderStats() {
-    const body = document.getElementById('wb-body');
-    if (!body) return;
-    body.innerHTML =
-      '<div class="stats-nums" id="stats-nums" style="font-size:12px;color:var(--text-dim);margin-bottom:8px"></div>' +
-      /* 热力窗口切换 + CSV 导出控件（激活态 aria-pressed，样式走 CSS 类） */
-      '<div class="stat-ctrl">' +
-      '<h4 style="font-size:11px;color:var(--text-weak);margin:0" id="stat-days-title">近 14 天</h4>' +
-      '<div class="stat-ctrl__btns">' +
-      '<button class="btn btn-xs stat-range-btn" data-stat-range="14" aria-pressed="true">14 天</button>' +
-      '<button class="btn btn-xs stat-range-btn" data-stat-range="30" aria-pressed="false">30 天</button>' +
-      '<button class="btn btn-xs stat-range-btn" data-stat-range="90" aria-pressed="false">90 天</button>' +
-      '<button class="btn btn-xs" data-stat-csv>导出 CSV</button>' +
-      '</div></div>' +
-      '<div class="stat-days" id="stat-days" style="display:flex;gap:3px;align-items:flex-end;height:60px"></div>' +
-      '<div id="goal-display" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"></div>' +
-      /* 今日专注块骨架（内容由 BF.statsPanel 渲染） */
-      '<div id="stat-focus" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)"></div>' +
-      '<h4 style="font-size:11px;color:var(--text-weak);margin:12px 0 6px">各书阅读时长</h4>' +
-      '<div id="stats-books"></div>' +
-      /* 时长口径如实写明（回收站/彻底删除后的归属） */
-      '<div class="stat-scope">时长口径：书移入回收站后，历史时长仍计入总时长与按书列表；彻底删除后按书记录移除，已计入的日账与总时长不变。</div>';
-    if (BF.statsPanel && BF.statsPanel.render) BF.statsPanel.render();
-  }
-
-  /* 任务栏：只出骨架，内容渲染由 BF.topStatus.paintTasksBody 承担 */
-  function renderTasks() {
-    const body = document.getElementById('wb-body');
-    if (!body) return;
-    body.innerHTML = '<div id="bf-tasks-body" style="font-size:12px;min-height:60px"></div>';
-    if (BF.topStatus && BF.topStatus.paintTasksBody) BF.topStatus.paintTasksBody();
-  }
-
-  /* 通知栏：只出骨架，内容区整体滚动，渲染由 BF.notiCenter.render 承担 */
-  function renderNoti() {
-    const body = document.getElementById('wb-body');
-    if (!body) return;
-    body.innerHTML =
-      '<div id="noti-center-body"></div>' +
-      '<div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-xs" data-noti-clear>清空</button></div>';
-    if (BF.notiCenter && BF.notiCenter.render) BF.notiCenter.render();
-  }
-
   function render() {
-    /* F-07：每栏切换都刷新健康胶囊，不再只在诊断栏更新 */
     try { if (BF.diag && BF.diag.paintHealth) BF.diag.paintHealth(); } catch (e) {}
     paintNav();
     paintFoot();
     if (S.sec === 'data') {
       if (BF.base && BF.base.render) BF.base.render();
-    } else if (S.sec === 'logs' || S.sec === 'runtime') {
-      if (BF.diag && BF.diag.render) {
-        BF.diag.state.tab = S.sec;
-        BF.diag.render();
+    } else if (BF.diag && BF.diag.render) {
+      /* 默认落在「工具」子页：数据修复 / 导诊断报告 / 快捷键速查。
+         若从日志 / 进程直达，_normSec 已把 BF.diag.state.tab 设好。 */
+      if (!(BF.diag.state && BF.diag.state.tab && BF.diag.state.tab !== 'overview')) {
+        if (BF.diag.state) BF.diag.state.tab = 'tools';
       }
-    } else if (S.sec === 'diag') {
-      if (BF.diag && BF.diag.render) {
-        /* 回到诊断栏：复原最后停留的子页（不落在已升格的日志 / 进程上） */
-        BF.diag.state.tab = (BF.diag.sub && BF.diag.sub()) || 'overview';
-        BF.diag.render();
-      }
-    } else if (S.sec === 'stats') {
-      renderStats();
-    } else if (S.sec === 'tasks') {
-      renderTasks();
-    } else if (S.sec === 'noti') {
-      renderNoti();
+      BF.diag.render();
     }
   }
 
-  /* 顶栏 chip 重定向到已开面板时靠的就是「已开也重跑 render」（BF.sheet 账本承担），
-     所以这里没有已开分支。open() 只收 sec：全部调用
-     （顶栏 chip / wsUI 壳 / diag 路由 / base 路由）均只传 sec。 */
+  /* open() 只收归一后的 sec：全部调用（顶栏 chip / 通知动作 / diag 路由 /
+     base 路由）均只传 sec；已开也重跑 render。 */
   function open(sec) {
-    if (sec) S.sec = sec;
+    if (sec) S.sec = _normSec(sec);
     ensure();
     BF.sheet.open(PANEL_ID, { sec: S.sec, render: render });
   }
-  /* 入口语义：栏对得上才关（顶栏「阅读统计」停在通知栏时是切栏，不是关面板）。
-     走 open() 而不是 sheet.open()：工作台骨架由 ensure() 现场生成。 */
   function toggle(sec) {
-    if (BF.sheet.closable(PANEL_ID, sec || S.sec)) { BF.sheet.close(PANEL_ID); return false; }
+    const target = sec ? _normSec(sec) : S.sec;
+    if (BF.sheet.closable(PANEL_ID, target)) { BF.sheet.close(PANEL_ID); return false; }
     open(sec); return true;
   }
-
   function close() { BF.sheet.close(PANEL_ID); }
-  function isSec(sec) { return S.sec === sec; }
-  function isDiagSec() { return S.sec === 'logs' || S.sec === 'runtime' || S.sec === 'diag'; }
+  function isSec(sec) { return S.sec === _normSec(sec); }
+  function isDiagSec() { return S.sec === 'repair'; }
 
-  return { open: open, toggle: toggle, close: close, render: render, state: S, isSec: isSec, isDiagSec: isDiagSec, PANEL_ID: PANEL_ID };
+  return { open: open, toggle: toggle, close: close, render: render, state: S, isSec: isSec, isDiagSec: isDiagSec, PANEL_ID: PANEL_ID, normSec: _normSec };
 })();
 
 /* ============================================================
@@ -1013,7 +955,7 @@ BF.wsUI = (function () {
     toggleFocus: function () { return entry(BF.tools, 'focus'); },
     toggleNoise: function () { return entry(BF.tools, 'noise'); },
     /* 统计 / 通知已摘成独立面板：入口直接落到各自外壳，
-       不再借工作台「统计 / 通知」栏（工作台骨架仍承载数据 / 诊断 / 日志各栏）。 */
+       不再借工作台承载（工作台两栏：数据与备份 / 修复与反馈）。 */
     toggleStats: function () { return entry(BF.statsPanel, 'toggle'); },
     openNotiCenter: function () { return entry(BF.notiCenter, 'toggle'); },
   };

@@ -520,17 +520,20 @@ BF.ai.tools = {
     const s = String(name || '').trim();
     const map = {
       '设置': 'settings', settings: 'settings', '通知': 'noti', noti: 'noti', '通知中心': 'noti',
-      '工作台': 'workbench', workbench: 'workbench', '基地': 'base', base: 'base', '数据': 'base',
-      '运维台': 'diag', diag: 'diag', '诊断': 'diag', '帮助': 'help', help: 'help',
+      '工作台': 'workbench', workbench: 'workbench', '基地': 'base', base: 'base', '数据': 'data',
+      '修复': 'repair', '修复与反馈': 'repair', repair: 'repair',
+      '运维台': 'diag', diag: 'diag', '诊断': 'diag', '日志': 'logs', logs: 'logs',
+      '帮助': 'help', help: 'help',
       'AI中心': 'ai', ai: 'ai',
       '便签': 'notes', notes: 'notes', '标注中心': 'ann', ann: 'ann'
     };
     const k = map[s];
-    if (!k) return '未知面板「' + s + '」，可用：settings/noti/workbench/base/diag/help/ai/notes/ann';
+    if (!k) return '未知面板「' + s + '」，可用：settings/noti/workbench/data/repair/logs/help/ai/notes/ann';
     try {
       if (k === 'settings') BF.settingsUI.toggle();
       else if (k === 'noti') BF.wsUI.openNotiCenter();
       else if (k === 'workbench') BF.workbench.open();
+      else if (k === 'data' || k === 'repair' || k === 'logs') BF.workbench.open(k);
       else if (k === 'base') BF.base.open();
       else if (k === 'diag') BF.diag.open();
       else if (k === 'help') BF.help.open();
@@ -1274,7 +1277,7 @@ BF.ai.agentSystemPrompt = function (bookName, level) {
     ['导入导出备份', 'importFile、importClipboard、importURL(链接)、promptImportURL、backupNow、exportBackup、listBackups、restoreBackup(序号)、exportAllBooks、exportNotes(md/csv/html/w3c)、importAnnotations、exportAskHistory、selfPackage'],
     ['回收站撤销', 'listTrash、restoreTrash(id或书名)、purgeTrash(id)、emptyTrash、undo、undoCount'],
     ['外观设置场景', 'cycleTheme、setTheme(名称)、listThemes、applyScene(名称)、listScenes、adviseSettings(键=值)、getSettings、fontUp、fontDown、lineHeightUp、lineHeightDown、toggleFocus、toggleNoise、toggleStats'],
-    ['朗读工具面板', 'speak、stopSpeak、pauseSpeak、resumeSpeak、ttsStatus、getStats、autoScrollToggle、openPanel(settings/noti/workbench/base/diag/help/ai/notes/ann)、chapterManager、openTrash'],
+    ['朗读工具面板', 'speak、stopSpeak、pauseSpeak、resumeSpeak、ttsStatus、getStats、autoScrollToggle、openPanel(settings/noti/workbench/data/repair/logs/help/ai/notes/ann)、chapterManager、openTrash'],
     ['存储规划', 'planStorage（只读，规划正文等各类内容的最优落点并给出理由，不写盘）、applyStoragePlan（把规划交给用户逐项勾选授权后才写入；未勾选不改；不自动搬迁旧数据）'],
   ];
   const groupText = G.map(function (g) { return '【' + g[0] + '】' + g[1]; }).join('\n');

@@ -675,7 +675,7 @@ gate('⑱ 无自我覆盖与越界引用', g18.length === 0,
 /* 报告 */
 const fail = results.filter((r) => r.ok === false).length;
 const passed = results.filter((r) => r.ok === true).length;
-console.log(`\n══ 北风 验收闸门 ${new Date().toISOString().slice(0, 19)} ══`);
+console.log(`\n══ 纸鸢 验收闸门 ${new Date().toISOString().slice(0, 19)} ══`);
 results.forEach((x) => {
   const tag = x.ok === true ? '  PASS' : '  FAIL';
   console.log(`${tag}  ${x.name}${x.detail ? '   — ' + x.detail : ''}`);

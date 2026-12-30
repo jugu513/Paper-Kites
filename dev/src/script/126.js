@@ -144,7 +144,7 @@ BF.statsPanel = (function () {
       }
     }
   }
-  /* 独立面板壳：统计从工作台七栏里摘出来后自带外壳。
+  /* 独立面板壳：统计从工作台摘出来后自带外壳。
      骨架与渲染分离——此函数只搭容器，内容仍由 render() 填，
      保证全站只有一份统计渲染实现。 */
   const PANEL_ID = 'bf-stats-panel';
@@ -179,7 +179,7 @@ BF.statsPanel = (function () {
   }
   return { render, setRange, exportCsv, shell: shell, renderPanel: renderPanel };
 })();
-/* 统计面板已摘成独立外壳（不再借工作台七栏）：open 自己搭壳 + 自己渲染。
+/* 统计面板已摘成独立外壳（不再借工作台）：open 自己搭壳 + 自己渲染。
    open 幂等：sheet 已开则重渲染，未开则压栈；与全站其它面板同一套开合语义。
    保留 BF.statsPanel.open 这个外部赋值形式——stats-backup.test.mjs 靠它做截取标记。 */
 BF.statsPanel.open = function () {

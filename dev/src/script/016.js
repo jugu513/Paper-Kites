@@ -169,7 +169,7 @@ BF.store.setCritical = function (k, v, label) {
   if (!ok && BF.store.__lastSetQuota === true && !BF.store.__quotaNotified) {
     /* 这条旗标只管「配额满了」这一种失败：一次会话里同一种失败只出声一回，
        写盘成功后由下面的 ok 分支复位。
-       非配额型失败不在这里再补一条 —— lsSet 的 BF.err.report 已经出声并指到运维台，
+       非配额型失败不在这里再补一条 —— lsSet 的 BF.err.report 已经出声并指到「数据与修复」，
        两处一起报就是「内部异常已记录 + 没能写进本机存储」两条说同一件事的吐司。 */
     BF.store.__quotaNotified = true;
     BF.feedback.error('存储空间不足，' + (label || k) + ' 未能保存', {
@@ -177,7 +177,7 @@ BF.store.setCritical = function (k, v, label) {
       detail: '请清理标注/备份或导出备份后重试',
     });
   } else if (!ok && BF.store.__lastSetQuota !== true) {
-    BF.log && BF.log.warn('「' + (label || k) + '」未能写入本机存储（原因不是空间不足，详情见运维台）');
+    BF.log && BF.log.warn('「' + (label || k) + '」未能写入本机存储（原因不是空间不足，详情见「数据与修复」）');
   }
   /* 关键数据写盘 → 顶栏保存失败状态按账本结算 */
   if (ok) {

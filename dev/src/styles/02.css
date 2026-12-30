@@ -885,9 +885,8 @@ body.microread-on #bf-tabbar { display: none !important; }
 body.qj-on #bf-drawer,
 body.qj-on #bf-drawer-mask { display: none !important; }
 
-/* 工作台入口已按用户决定移除（取消壳、各归其位）；
-   数据/诊断/统计/通知的入口已分别并入设置、顶栏与独立面板。
-   DSL wb.* 命令仍可达底层能力，供脚本与高级用户使用。 */
+/* 工作台收为两栏（数据与备份 / 修复与反馈）；
+   统计 / 通知 / 任务各有独立面板与顶栏入口，不再借工作台承载。 */
 
 /* TabBar 占位：避免页面内容被底部导航遮住 */
 body.has-tabbar .page,
@@ -918,7 +917,7 @@ body.has-tabbar .toast-wrap { padding-bottom: 68px; }
   .bookshelf-body { padding: 24px 28px 32px; }
   /* 笔记/我的页原为躲开底栏留的 80px，左栏化后归零到常规留白。
      带 body 前缀：基底 .notes-body 声明在本块之后，同特异性会被它反压。 */
-  body .notes-body, body .mine-body { padding-bottom: 32px; }
+  body .notes-body, body .mine-body { padding-bottom: 92px; }
 }
 
 /* ---- 笔记 / 我的页骨架样式 ---- */

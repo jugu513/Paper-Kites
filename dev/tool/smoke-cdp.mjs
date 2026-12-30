@@ -101,9 +101,9 @@ try {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-smoke-'));
     const dataDir = path.join(tmpDir, 'data'); fs.mkdirSync(dataDir, { recursive: true });
     const py = process.platform === 'win32' ? 'python' : 'python3';
-    srv = spawn(py, [path.join(REPO, '北风服务.py'), String(port), path.join(REPO, 'index.html'), REPO], { cwd: REPO, env: { ...process.env, BEIFENG_DATA_DIR: dataDir }, stdio: 'ignore', windowsHide: true });
+    srv = spawn(py, [path.join(REPO, '纸鸢服务.py'), String(port), path.join(REPO, 'index.html'), REPO], { cwd: REPO, env: { ...process.env, ZHIYUAN_DATA_DIR: dataDir }, stdio: 'ignore', windowsHide: true });
     for (let i = 0; i < 60; i++) { if (await portOpen(port)) break; await sleep(150); }
-    if (!(await portOpen(port))) throw new Error('本地服务没起来（' + py + ' 北风服务.py ' + port + '）——可用 --url 指定已有服务');
+    if (!(await portOpen(port))) throw new Error('本地服务没起来（' + py + ' 纸鸢服务.py ' + port + '）——可用 --url 指定已有服务');
     url = 'http://127.0.0.1:' + port + '/index.html';
   }
   const bin = findChrome();

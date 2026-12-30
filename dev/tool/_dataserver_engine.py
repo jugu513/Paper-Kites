@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""北风守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
+"""纸鸢守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
 仅用 Python 标准库。职责：
   1. 静态托管单文件 HTML（/ 、/index.html）
   2. 数据 API：/api/boot、/api/data/*（GET/PUT/DELETE，原子写 + ETag）
   3. 同源转发代理：/?to=<url>（SSRF 防护：https、公网、DNS 钉 IP）
   4. 控制 API：/api/ctl/* —— 让页面能指挥转发器/服务/数据目录
 只绑 127.0.0.1。控制接口带本地令牌，防其它网页 CSRF。
-用法: python 北风服务.py <port> <html-file> [app-dir]
+用法: python 纸鸢服务.py <port> <html-file> [app-dir]
 """
 import sys, os, re, json, tempfile, ssl, socket, ipaddress, hmac, subprocess, platform, time, threading, hashlib, html as _htmlmod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -102,7 +102,7 @@ class _XferHandler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             if u.path == '/' or u.path == '':
-                return self._plain(200, '北风 · 隔空传书（请扫页面上的二维码）')
+                return self._plain(200, '纸鸢 · 隔空传书（请扫页面上的二维码）')
             if not u.path.startswith('/t/'):
                 return self._plain(404, 'not found')
             tid = u.path[3:].strip('/')
@@ -131,7 +131,7 @@ class _XferHandler(BaseHTTPRequestHandler):
                 body = item['body']
                 self.send_response(200)
                 self.send_header('content-type', 'application/json; charset=utf-8' if item['kind'] == 'json' else 'text/html; charset=utf-8')
-                self.send_header('content-disposition', 'attachment; filename="beifeng-transfer.txt"')
+                self.send_header('content-disposition', 'attachment; filename="zhiyuan-transfer.txt"')
                 self.send_header('cache-control', 'no-store')
                 self.send_header('content-length', str(len(body)))
                 self.end_headers()
@@ -146,10 +146,10 @@ class _XferHandler(BaseHTTPRequestHandler):
             esc = _htmlmod.escape(pretty)
             page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>北风 · 传笔记</title>'
+                    '<title>纸鸢 · 传笔记</title>'
                     '<body style="font-family:system-ui;padding:18px;background:#f8f2e8;color:#24211c">'
                     '<h2 style="font-size:18px">' + nm + '</h2>'
-                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的北风笔记 · 15 分钟内有效</p>'
+                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的纸鸢笔记 · 15 分钟内有效</p>'
                     '<textarea id="t" style="width:100%;height:52vh;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:8px">' + esc + '</textarea>'
                     '<div style="display:flex;gap:8px;margin-top:10px">'
                     '<button onclick="navigator.clipboard.writeText(document.getElementById(\'t\').value)" style="flex:1;padding:10px;border:0;border-radius:8px;background:#b23a2e;color:#fff">复制笔记</button>'
@@ -186,7 +186,7 @@ def _ensure_xfer_server():
             return 0
 
 # ---- 日志落盘（预案）：只记事件与报错，绝不记正文/凭据/令牌 ----
-LOG_FILE = os.path.join(APP_DIR, '北风服务.log')
+LOG_FILE = os.path.join(APP_DIR, '纸鸢服务.log')
 def log_event(msg):
     try:
         try:
@@ -398,7 +398,7 @@ def _public_target(u):
     return host, ips[0]   # 钉住校验过的 IP，防 DNS 重绑定
 
 def resolve_data_dir():
-    env = os.environ.get('BEIFENG_DATA_DIR')
+    env = os.environ.get('ZHIYUAN_DATA_DIR')
     if env and env.strip():
         p = env.strip()
         return p if os.path.isabs(p) else os.path.join(APP_DIR, p), 'env'
@@ -461,7 +461,7 @@ def open_folder(path):
         p = os.path.abspath(path)
         ap = os.path.abspath(APP_DIR)
         dp = os.path.abspath(DATA_DIR)
-        # 允许 BEIFENG_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
+        # 允许 ZHIYUAN_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
         # 归属判断用 commonpath，不用 startswith（后者会把 /app-evil 误判为 /app 的子路径）
         if p != dp:
             try:
@@ -593,7 +593,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(400, {'ok': False, 'error': 'bad body'})
             content = body.get('content') if isinstance(body, dict) else ''
             kind = body.get('kind') if isinstance(body, dict) else 'html'
-            name = str((body.get('name') if isinstance(body, dict) else '') or '北风轻读包')[:120]
+            name = str((body.get('name') if isinstance(body, dict) else '') or '纸鸢轻读包')[:120]
             if not isinstance(content, str) or not content:
                 return self._json(400, {'ok': False, 'error': 'empty content'})
             if kind not in ('html', 'json'):
@@ -633,7 +633,7 @@ class H(BaseHTTPRequestHandler):
             return
         # 重启由启动器负责（守护服务自己退出，bat 的循环会拉起）——这里明确告知
         if url == '/api/ctl/restart':
-            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动北风.bat」；或由启动器自动拉起'})
+            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动纸鸢.bat」；或由启动器自动拉起'})
             return
         return self._json(404, {'ok': False, 'error': '未知控制命令'})
     def _proxy(self, method, target):
@@ -841,7 +841,7 @@ if __name__ == '__main__':
     except OSError as e:
         # 端口占用预案：给出明确原因与处理方向，而不是静默退出让启动器干等超时
         print('[X] 端口 %d 启动失败：%s' % (PORT, e))
-        print('    可能已被另一个北风服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
+        print('    可能已被另一个纸鸢服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
         sys.exit(2)
     print('Beifeng guard v2 -> http://127.0.0.1:%d/  data=%s  token=%s' % (PORT, DATA_DIR, CTL_TOKEN[:8] + '…'))
     log_event('服务启动 port=%d data=%s source=%s pid=%d' % (PORT, DATA_DIR, DATA_SOURCE, os.getpid()))

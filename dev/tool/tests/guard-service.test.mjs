@@ -1,10 +1,10 @@
 /* 守护服务 v2（自带运行时·真免安装）：独立文件随包携带，不再从 bat 抽取。
    职责：静态 HTML + 数据 API + 同源代理 + /api/ctl/* 控制接口。
-   断言读交付物 仓库根/北风服务.py —— 那是唯一随绿色包分发、实际运行的那份，
+   断言读交付物 仓库根/纸鸢服务.py —— 那是唯一随绿色包分发、实际运行的那份，
    改坏就红。2026-12-15：原先读 dev/guard/ 下的同职责副本，该副本已删除。
 
    沿革（供后人理解，别再走回头路）：
-     · 曾经存在 dev/guard/北风服务.py 与根目录 北风服务.py 两份同职责副本，
+     · 曾经存在 dev/guard/纸鸢服务.py 与根目录 纸鸢服务.py 两份同职责副本，
        各自只修对方的一半（副本有整轮互斥锁、交付物有 7 项安全加固），
        而测试分审两份 —— 于是「交付物缺锁」长期无人看守。
      · 2026-12-15 互斥锁回合交付物、交锁后的测试改守交付物，
@@ -20,7 +20,7 @@ const ok = (name, cond, extra) => {
 };
 
 const PUB = path.dirname(ROOT);
-const guardPath = path.join(PUB, '北风服务.py');
+const guardPath = path.join(PUB, '纸鸢服务.py');
 ok('守护服务脚本存在', fs.existsSync(guardPath));
 const g = fs.existsSync(guardPath) ? fs.readFileSync(guardPath, 'utf8') : '';
 
@@ -66,7 +66,7 @@ ok('静态首页内存缓存（mtime 校验）', /_HTML_CACHE/.test(g) && /_HTML
 ok('代理响应用 O(1) 累加计数', /total \+= len\(c\)/.test(g) && !/sum\(len\(x\) for x in chunks\)/.test(g));
 ok('代理连接有超时且设读超时', /socket\.create_connection\(\(ip, 443\), timeout=30\)/.test(g) && /sock\.settimeout\(60\)/.test(g));
 ok('请求顶层兜底 _safe 吞断连', /def _safe\(self, method\)/.test(g) && /BrokenPipeError, ConnectionResetError/.test(g));
-ok('日志落盘且不记令牌', /LOG_FILE = os\.path\.join\(APP_DIR, '北风服务\.log'\)/.test(g) && /def log_event/.test(g));
+ok('日志落盘且不记令牌', /LOG_FILE = os\.path\.join\(APP_DIR, '纸鸢服务\.log'\)/.test(g) && /def log_event/.test(g));
 ok('日志有 200KB 封顶轮转', /200 \* 1024/.test(g));
 ok('退出先 shutdown 优雅关再兜底退出', /SRV\.shutdown\(\)/.test(g) && /os\._exit\(0\)/.test(g));
 ok('daemon_threads 避免退出卡住', /ThreadingHTTPServer\.daemon_threads = True/.test(g));

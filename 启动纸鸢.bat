@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title 北风 · 本地启动
+title 纸鸢 · 本地启动
 cd /d "%~dp0"
 rem ---- ⓪ 解除下载印记：去掉本目录文件的 Zone.Identifier（网上下载文件的「来自互联网」标记）----
 rem    第一次双击仍可能弹蓝色安全警告，点「更多信息 → 仍要运行」即可；跑过一次后本程序自动解除，以后不再弹。
@@ -11,7 +11,7 @@ rem （再修正：Get-Item -Stream 对「目录」恒返回 null —— 实测�
 rem   而注释却声称覆盖了它。改为直接按 <路径>:Zone.Identifier 删流，目录与文件同一口径。）
 powershell -NoProfile -Command "$root='%~dp0'; $items=@(Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue); foreach($i in $items){ $p=$i.FullName; if($i.PSIsContainer){ $p=$p.TrimEnd('\') }; Remove-Item -LiteralPath ($p + ':Zone.Identifier') -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 setlocal
-rem 北风启动器（引擎路由器）：起一个本机服务再打开浏览器。
+rem 纸鸢启动器（引擎路由器）：起一个本机服务再打开浏览器。
 rem 为什么要服务：双击 HTML 属于 file:// 方式，浏览器会禁用本地数据库，书和笔记存不住。
 rem 数据落地（P0）：本地服务带数据 API，把书/笔记/设置镜像到数据根目录（绿色版=包目录\data）。
 rem 引擎路由：Python → Node → Windows 自带（PowerShell，零安装保底）。
@@ -19,13 +19,13 @@ rem   探测是"真探测"：真跑一句再认输出——Windows 商店的 pyt
 rem   存在、退出码 0、但什么都不起，只 where 一下会拿到死窗口。
 rem 缺环境时先问你要不要装：Y 走 winget 装完复验，N 或装失败走自带方式。
 rem 端口 8791 起顺延到 8811；引擎各开独立窗口（cmd /k），关窗即停，报错留得住。
-rem 数据根可用 BEIFENG_DATA_DIR 环境变量或包目录旁的 data-dir.txt 覆盖。
+rem 数据根可用 ZHIYUAN_DATA_DIR 环境变量或包目录旁的 data-dir.txt 覆盖。
 
 set "SELF=%~f0"
 set "NODEF=%TEMP%\bf_serve.js"
 set "PYF=%TEMP%\bf_serve.py"
 set "PSF=%TEMP%\bf_serve.ps1"
-set "APP=北风V0.1.0-Preview.html"
+set "APP=纸鸢V0.1.0.html"
 
 rem ---- ① 引擎探测 ----
 call :probe
@@ -74,33 +74,33 @@ if "%ENGINE%"=="ps" (
 echo [*] 引擎：%ELABEL% · 端口：%PORT%
 rem 引擎 app-dir 一律传 "%~dp0."（非 "%~dp0"）：后者尾反斜杠在 cmd/argv 里会吃掉收尾引号，
 rem 使 app-dir 末尾多一个字面引号 → GetFullPath 崩（PS 引擎）/ 数据目录变脏 PUT 500（P0-2）。
-if "%ENGINE%"=="py" start "北风·本地服务" cmd /k %PYCMD% "%PYF%" %PORT% "%~dp0%APP%" "%~dp0."
-if "%ENGINE%"=="node" start "北风·本地服务" cmd /k node "%NODEF%" %PORT% "%~dp0%APP%" "%~dp0."
-if "%ENGINE%"=="ps" start "北风·本地服务" cmd /k powershell -NoProfile -ExecutionPolicy Bypass -File "%PSF%" %PORT% "%~dp0%APP%" "%~dp0."
+if "%ENGINE%"=="py" start "纸鸢·本地服务" cmd /k %PYCMD% "%PYF%" %PORT% "%~dp0%APP%" "%~dp0."
+if "%ENGINE%"=="node" start "纸鸢·本地服务" cmd /k node "%NODEF%" %PORT% "%~dp0%APP%" "%~dp0."
+if "%ENGINE%"=="ps" start "纸鸢·本地服务" cmd /k powershell -NoProfile -ExecutionPolicy Bypass -File "%PSF%" %PORT% "%~dp0%APP%" "%~dp0."
 
 rem 等服务真起来再开浏览器（用 ping 不用 timeout：stdin 被重定向时 timeout.exe 会报错退出）
 ping -n 3 127.0.0.1 >nul
 powershell -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient;try{$c.Connect('127.0.0.1',%PORT%);$c.Close();exit 0}catch{exit 1}" >nul 2>&1
 if errorlevel 1 (
-  echo [X] 服务没起来——看「北风·本地服务」窗口里的报错。
+  echo [X] 服务没起来——看「纸鸢·本地服务」窗口里的报错。
   echo     急用可直接双击同目录的 %APP%（file:// 方式，数据不持久）。
   pause
   exit /b 1
 )
 set "URL=http://127.0.0.1:%PORT%/"
 echo   ============================================================
-echo    北风地址：%URL%
+echo    纸鸢地址：%URL%
 echo   ============================================================
 echo [*] 正在打开浏览器...
 rem 主：PowerShell Start-Process 走系统 ShellExecute；start 兜底；再落一个 .url 人工兜底
 powershell -NoProfile -Command "Start-Process -FilePath '%URL%'" >nul 2>&1
 if errorlevel 1 start "" "%URL%"
-> "%~dp0打开北风.url" echo [InternetShortcut]
->>"%~dp0打开北风.url" echo URL=%URL%
->>"%~dp0打开北风.url" echo IconIndex=0
-echo [OK] 已在浏览器打开北风。数据存到包目录的 data\ 文件夹（可用 data-dir.txt 改位置）。
-echo      浏览器没弹？双击「打开北风.url」或把上面的地址复制到浏览器。
-echo      关闭「北风·本地服务」窗口即停止服务。
+> "%~dp0打开纸鸢.url" echo [InternetShortcut]
+>>"%~dp0打开纸鸢.url" echo URL=%URL%
+>>"%~dp0打开纸鸢.url" echo IconIndex=0
+echo [OK] 已在浏览器打开纸鸢。数据存到包目录的 data\ 文件夹（可用 data-dir.txt 改位置）。
+echo      浏览器没弹？双击「打开纸鸢.url」或把上面的地址复制到浏览器。
+echo      关闭「纸鸢·本地服务」窗口即停止服务。
 ping -n 3 127.0.0.1 >nul
 exit /b 0
 
@@ -198,14 +198,14 @@ if not exist "%PSF%" (
 exit /b 0
 ::PY_ENGINE_BELOW
 # -*- coding: utf-8 -*-
-"""北风守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
+"""纸鸢守护服务 · 自带运行时版（独立文件，随包携带，不再从 bat 抽取）
 仅用 Python 标准库。职责：
   1. 静态托管单文件 HTML（/ 、/index.html）
   2. 数据 API：/api/boot、/api/data/*（GET/PUT/DELETE，原子写 + ETag）
   3. 同源转发代理：/?to=<url>（SSRF 防护：https、公网、DNS 钉 IP）
   4. 控制 API：/api/ctl/* —— 让页面能指挥转发器/服务/数据目录
 只绑 127.0.0.1。控制接口带本地令牌，防其它网页 CSRF。
-用法: python 北风服务.py <port> <html-file> [app-dir]
+用法: python 纸鸢服务.py <port> <html-file> [app-dir]
 """
 import sys, os, re, json, tempfile, ssl, socket, ipaddress, hmac, subprocess, platform, time, threading, hashlib, html as _htmlmod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -301,7 +301,7 @@ class _XferHandler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             if u.path == '/' or u.path == '':
-                return self._plain(200, '北风 · 隔空传书（请扫页面上的二维码）')
+                return self._plain(200, '纸鸢 · 隔空传书（请扫页面上的二维码）')
             if not u.path.startswith('/t/'):
                 return self._plain(404, 'not found')
             tid = u.path[3:].strip('/')
@@ -330,7 +330,7 @@ class _XferHandler(BaseHTTPRequestHandler):
                 body = item['body']
                 self.send_response(200)
                 self.send_header('content-type', 'application/json; charset=utf-8' if item['kind'] == 'json' else 'text/html; charset=utf-8')
-                self.send_header('content-disposition', 'attachment; filename="beifeng-transfer.txt"')
+                self.send_header('content-disposition', 'attachment; filename="zhiyuan-transfer.txt"')
                 self.send_header('cache-control', 'no-store')
                 self.send_header('content-length', str(len(body)))
                 self.end_headers()
@@ -345,10 +345,10 @@ class _XferHandler(BaseHTTPRequestHandler):
             esc = _htmlmod.escape(pretty)
             page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>北风 · 传笔记</title>'
+                    '<title>纸鸢 · 传笔记</title>'
                     '<body style="font-family:system-ui;padding:18px;background:#f8f2e8;color:#24211c">'
                     '<h2 style="font-size:18px">' + nm + '</h2>'
-                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的北风笔记 · 15 分钟内有效</p>'
+                    '<p style="font-size:13px;color:#7a6f5f">来自另一台设备的纸鸢笔记 · 15 分钟内有效</p>'
                     '<textarea id="t" style="width:100%;height:52vh;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:8px">' + esc + '</textarea>'
                     '<div style="display:flex;gap:8px;margin-top:10px">'
                     '<button onclick="navigator.clipboard.writeText(document.getElementById(\'t\').value)" style="flex:1;padding:10px;border:0;border-radius:8px;background:#b23a2e;color:#fff">复制笔记</button>'
@@ -385,7 +385,7 @@ def _ensure_xfer_server():
             return 0
 
 # ---- 日志落盘（预案）：只记事件与报错，绝不记正文/凭据/令牌 ----
-LOG_FILE = os.path.join(APP_DIR, '北风服务.log')
+LOG_FILE = os.path.join(APP_DIR, '纸鸢服务.log')
 def log_event(msg):
     try:
         try:
@@ -597,7 +597,7 @@ def _public_target(u):
     return host, ips[0]   # 钉住校验过的 IP，防 DNS 重绑定
 
 def resolve_data_dir():
-    env = os.environ.get('BEIFENG_DATA_DIR')
+    env = os.environ.get('ZHIYUAN_DATA_DIR')
     if env and env.strip():
         p = env.strip()
         return p if os.path.isabs(p) else os.path.join(APP_DIR, p), 'env'
@@ -660,7 +660,7 @@ def open_folder(path):
         p = os.path.abspath(path)
         ap = os.path.abspath(APP_DIR)
         dp = os.path.abspath(DATA_DIR)
-        # 允许 BEIFENG_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
+        # 允许 ZHIYUAN_DATA_DIR 指向的自定义目录（与解析结果一致即可）；
         # 归属判断用 commonpath，不用 startswith（后者会把 /app-evil 误判为 /app 的子路径）
         if p != dp:
             try:
@@ -792,7 +792,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(400, {'ok': False, 'error': 'bad body'})
             content = body.get('content') if isinstance(body, dict) else ''
             kind = body.get('kind') if isinstance(body, dict) else 'html'
-            name = str((body.get('name') if isinstance(body, dict) else '') or '北风轻读包')[:120]
+            name = str((body.get('name') if isinstance(body, dict) else '') or '纸鸢轻读包')[:120]
             if not isinstance(content, str) or not content:
                 return self._json(400, {'ok': False, 'error': 'empty content'})
             if kind not in ('html', 'json'):
@@ -832,7 +832,7 @@ class H(BaseHTTPRequestHandler):
             return
         # 重启由启动器负责（守护服务自己退出，bat 的循环会拉起）——这里明确告知
         if url == '/api/ctl/restart':
-            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动北风.bat」；或由启动器自动拉起'})
+            self._json(200, {'ok': True, 'msg': '请重新运行「一键启动纸鸢.bat」；或由启动器自动拉起'})
             return
         return self._json(404, {'ok': False, 'error': '未知控制命令'})
     def _proxy(self, method, target):
@@ -1040,7 +1040,7 @@ if __name__ == '__main__':
     except OSError as e:
         # 端口占用预案：给出明确原因与处理方向，而不是静默退出让启动器干等超时
         print('[X] 端口 %d 启动失败：%s' % (PORT, e))
-        print('    可能已被另一个北风服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
+        print('    可能已被另一个纸鸢服务或别的程序占用；关掉后重试，或改用 8791-8811 段内其它端口。')
         sys.exit(2)
     print('Beifeng guard v2 -> http://127.0.0.1:%d/  data=%s  token=%s' % (PORT, DATA_DIR, CTL_TOKEN[:8] + '…'))
     log_event('服务启动 port=%d data=%s source=%s pid=%d' % (PORT, DATA_DIR, DATA_SOURCE, os.getpid()))
@@ -1061,7 +1061,7 @@ if __name__ == '__main__':
 /* Beifeng built-in data server · Node engine (extracted by the launcher bat)
    Usage: node bf_serve.js <port> <html-file> [app-dir]
    Routes: /api/boot, /api/data/* (GET/PUT/DELETE), /?to=<url> 同源代理, static home. Binds 127.0.0.1 only.
-   Data root: BEIFENG_DATA_DIR > <app-dir>/data-dir.txt > <app-dir>/data. */
+   Data root: ZHIYUAN_DATA_DIR > <app-dir>/data-dir.txt > <app-dir>/data. */
 'use strict';
 const http = require('http');
 const https = require('https');
@@ -1077,7 +1077,7 @@ const appDir = path.resolve(process.argv[4] || (file ? path.dirname(file) : proc
 if (!port || !file) { console.error('usage: node bf_serve.js <port> <html-file> [app-dir]'); process.exit(1); }
 try { fs.readFileSync(file); } catch (e) { console.error('[X] cannot read ' + file + ': ' + e.message); process.exit(1); }
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-/* —— 入站闸门（与 北风服务.py _guard / PS 引擎同口径）——
+/* —— 入站闸门（与 纸鸢服务.py _guard / PS 引擎同口径）——
    Host 必须是本机；带 Origin 的写请求其 Origin 必须是本机。 */
 const HOST_OK = { '127.0.0.1': 1, 'localhost': 1, '[::1]': 1, '::1': 1 };
 const SEC_HEADERS = { 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' };
@@ -1167,7 +1167,7 @@ function proxyRequest(req, res, target) {
   });
 }
 function resolveDataDir() {
-  const env = process.env.BEIFENG_DATA_DIR;
+  const env = process.env.ZHIYUAN_DATA_DIR;
   if (env && String(env).trim()) { const p = String(env).trim(); return { dir: path.resolve(appDir, p), source: 'env' }; }
   const cfg = path.join(appDir, 'data-dir.txt');
   try {
@@ -1230,7 +1230,7 @@ function xferStart() {
         const u = new URL(rq.url || '/', 'http://x');
         const head = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
         if (m !== 'GET' && m !== 'HEAD') { rs.writeHead(405, Object.assign(head, { 'content-type': 'text/plain; charset=utf-8' })); return rs.end('Method Not Allowed'); }
-        if (!u.pathname.startsWith('/t/')) { rs.writeHead(200, Object.assign(head, { 'content-type': 'text/plain; charset=utf-8' })); return rs.end('北风 · 隔空传书（请扫页面上的二维码）'); }
+        if (!u.pathname.startsWith('/t/')) { rs.writeHead(200, Object.assign(head, { 'content-type': 'text/plain; charset=utf-8' })); return rs.end('纸鸢 · 隔空传书（请扫页面上的二维码）'); }
         const tid = u.pathname.slice(3).replace(/\/+$/, '');
         const it = XFER.items.get(tid);
         if (!it) { rs.writeHead(404, Object.assign(head, { 'content-type': 'text/plain; charset=utf-8' })); return rs.end('链接不存在或已过期，请回到电脑上重新扫码'); }
@@ -1241,14 +1241,14 @@ function xferStart() {
           return rs.end(m === 'HEAD' ? undefined : it.body);
         }
         if (raw) {
-          rs.writeHead(200, Object.assign(head, { 'content-type': it.kind === 'json' ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8', 'content-disposition': 'attachment; filename="beifeng-transfer.txt"', 'content-length': it.body.length }));
+          rs.writeHead(200, Object.assign(head, { 'content-type': it.kind === 'json' ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8', 'content-disposition': 'attachment; filename="zhiyuan-transfer.txt"', 'content-length': it.body.length }));
           return rs.end(m === 'HEAD' ? undefined : it.body);
         }
         let pretty = it.body.toString('utf8');
         try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch (e) {}
         const text = pretty.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const nm = String(it.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const page = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>北风 · 传笔记</title><body style="font-family:system-ui;padding:18px;background:#f8f2e8;color:#24211c"><h2 style="font-size:18px">' + nm + '</h2><p style="font-size:13px;color:#7a6f5f">来自另一台设备的北风笔记 · 15 分钟内有效</p><textarea id="t" style="width:100%;height:52vh;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:8px">' + text + '</textarea><div style="display:flex;gap:8px;margin-top:10px"><button onclick="navigator.clipboard.writeText(document.getElementById(\'t\').value)" style="flex:1;padding:10px;border:0;border-radius:8px;background:#b23a2e;color:#fff">复制笔记</button><a href="?raw=1" style="flex:1;text-align:center;padding:10px;border-radius:8px;background:#eee;color:#333;text-decoration:none">下载 JSON</a></div></body></html>';
+        const page = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>纸鸢 · 传笔记</title><body style="font-family:system-ui;padding:18px;background:#f8f2e8;color:#24211c"><h2 style="font-size:18px">' + nm + '</h2><p style="font-size:13px;color:#7a6f5f">来自另一台设备的纸鸢笔记 · 15 分钟内有效</p><textarea id="t" style="width:100%;height:52vh;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:8px">' + text + '</textarea><div style="display:flex;gap:8px;margin-top:10px"><button onclick="navigator.clipboard.writeText(document.getElementById(\'t\').value)" style="flex:1;padding:10px;border:0;border-radius:8px;background:#b23a2e;color:#fff">复制笔记</button><a href="?raw=1" style="flex:1;text-align:center;padding:10px;border-radius:8px;background:#eee;color:#333;text-decoration:none">下载 JSON</a></div></body></html>';
         rs.writeHead(200, Object.assign(head, { 'content-type': 'text/html; charset=utf-8' }));
         return rs.end(m === 'HEAD' ? undefined : page);
       });
@@ -1271,7 +1271,7 @@ function ctlApi(req, res, url, method) {
       try { o = JSON.parse(b || '{}'); } catch (e) {}
       const content = (o && typeof o.content === 'string') ? o.content : '';
       const kind = (o && o.kind === 'json') ? 'json' : 'html';
-      const name = String((o && o.name) || '北风轻读包').slice(0, 120);
+      const name = String((o && o.name) || '纸鸢轻读包').slice(0, 120);
       if (!content) return json(res, 400, { ok: false, error: 'empty content' });
       const now = Date.now();
       for (const [k, v] of XFER.items) if (now - v.at > 900000) XFER.items.delete(k);
@@ -1349,7 +1349,7 @@ server.listen(port, '127.0.0.1', () => { console.log('Beifeng (node+proxy) -> ht
 # Beifeng data server · PowerShell engine (self-contained, built-in on Windows)
 # Usage: powershell -File bf_serve.ps1 <port> <html-file> [app-dir]
 # Routes: /api/boot, /api/data/* (GET/PUT/DELETE), /?to=<url> 同源代理, static home. Binds 127.0.0.1 only.
-# Data root: BEIFENG_DATA_DIR > <app-dir>/data-dir.txt > <app-dir>/data.
+# Data root: ZHIYUAN_DATA_DIR > <app-dir>/data-dir.txt > <app-dir>/data.
 param([int]$Port, [string]$File, [string]$AppDir)
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $File)) { Write-Host "[X] file not found: $File"; exit 1 }
@@ -1360,7 +1360,7 @@ if (-not $AppDir) { $AppDir = Split-Path -Parent $File }
 $AppDir = ($AppDir -replace '["'']+$','')
 try { $AppDir = [IO.Path]::GetFullPath($AppDir) } catch { $AppDir = Split-Path -Parent $File }
 function Resolve-DataDir {
-  $envDir = $env:BEIFENG_DATA_DIR
+  $envDir = $env:ZHIYUAN_DATA_DIR
   if ($envDir -and $envDir.Trim()) {
     $p = $envDir.Trim()
     if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $AppDir $p }

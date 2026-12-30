@@ -1,6 +1,6 @@
 /* 绿色版同源代理：三引擎数据服务都带 /?to= 代理路由 + SSRF 防护；
    前端启动器环境自动填 aiProxyBase；用户清空后不再回填（aiProxyAuto）。
-   全部断言读真实交付物（启动北风.bat 与母本），改坏就红。 */
+   全部断言读真实交付物（启动纸鸢.bat 与母本），改坏就红。 */
 import fs from 'node:fs';
 import path from 'node:path';
 import { readMaster } from '../harness.mjs';
@@ -13,7 +13,7 @@ const ok = (name, cond, extra) => {
 };
 
 const PUB = path.dirname(ROOT);
-const batRaw = fs.readFileSync(path.join(PUB, '启动北风.bat'), 'utf8');
+const batRaw = fs.readFileSync(path.join(PUB, '启动纸鸢.bat'), 'utf8');
 const bat = batRaw.replace(/\r\n/g, '\n');
 /* 与 bat 自身的抽取逻辑一致：按「整行精确等于标记」定位。
    用 indexOf 会命中开头注释里提到的标记字符串，截错段。 */

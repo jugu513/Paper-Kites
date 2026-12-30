@@ -60,9 +60,9 @@ T('离线二维码：内嵌生成器 + BF.qr', /qrcode-generator 2\.0\.4/.test(S
 T('BF.ctl 暴露 transfer 并 POST /api/ctl/transfer', /async function transfer\(payload\)/.test(SRC) && /\/api\/ctl\/transfer/.test(SRC) && /transfer: transfer/.test(SRC));
 T('openTransfer 走轻读包 + ctl.transfer 并渲染二维码面板', /BF\.library\.openTransfer = async function/.test(SRC) && /exportLightPack\(bookId, \{ skipDownload: true \}\)/.test(SRC) && /BF\.ctl\.transfer\(/.test(SRC) && /BF\.qr\.toDataURL/.test(SRC) && /xfer-qr/.test(SRC));
 T('传书入口：书菜单 + 命令', /id: 'transfer'/.test(SRC) && /id: 'read\.transfer'/.test(SRC) && /openTransfer/.test(SRC));
-const py = rd('北风服务.py'), bat = rd('启动北风.bat'), sh = rd('启动北风.sh');
+const py = rd('纸鸢服务.py'), bat = rd('启动纸鸢.bat'), sh = rd('启动纸鸢.sh');
 T('Python 服务有临时局域网只读传书服务（token + 15 分钟过期）', /\/api\/ctl\/transfer/.test(py) && /class _XferHandler/.test(py) && /ThreadingHTTPServer\(\('0\.0\.0\.0', 0\), _XferHandler\)/.test(py) && /> 900/.test(py) && /os\.urandom\(6\)\.hex\(\)/.test(py));
 T('Node 引擎同样支持 /api/ctl/transfer', /url === '\/api\/ctl\/transfer'/.test(bat) && /xferStart\(/.test(bat) && /s\.listen\(0, '0\.0\.0\.0'/.test(bat) && /lanIpOf/.test(bat));
-T('启动北风.sh 的 Python 内嵌块同步含 transfer', /\/api\/ctl\/transfer/.test(sh) && /class _XferHandler/.test(sh));
+T('启动纸鸢.sh 的 Python 内嵌块同步含 transfer', /\/api\/ctl\/transfer/.test(sh) && /class _XferHandler/.test(sh));
 
 process.exit(t.report('P0/P1 传播批次') ? 0 : 1);

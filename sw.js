@@ -1,11 +1,11 @@
-/* 北风 · Service Worker（仅在线版 / http(s) 生效；本地文件与启动器不依赖它）
+/* 纸鸢 · Service Worker（仅在线版 / http(s) 生效；本地文件与启动器不依赖它）
    职责：
    1. 离线打开：页面导航网络优先，失败回退缓存；静态资源缓存优先。
    2. 接住 Android 分享菜单：/share-target?url=…&text=… 直接回退应用页，
       应用启动自举读取 URL 后走 import.url 导入（不经过任何外部服务器）。
    3. 不缓存 /api/ 与跨域请求（AI 转发、数据接口始终走网络）。
    刷新内容：把 CACHE 版本号 +1 即可。 */
-const CACHE = 'beifeng-shell-v1';
+const CACHE = 'zhiyuan-shell-v1';
 const SHELL = ['./', './index.html'];
 
 self.addEventListener('install', (e) => {

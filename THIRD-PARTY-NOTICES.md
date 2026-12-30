@@ -1,12 +1,12 @@
 # 第三方声明
 
-北风本体以 MIT 许可证发布，完整条款见 `LICENSE`。
+纸鸢本体以 MIT 许可证发布，完整条款见 `LICENSE`。
 
 ## 内嵌代码
 
 ### qrcode-generator 2.0.4
 
-用于「扫码传书」在本地生成二维码，已压缩内嵌于 `北风V0.1.0-Preview.html`（`BF.qr`）。
+用于「扫码传书」在本地生成二维码，已压缩内嵌于 `纸鸢V0.1.0.html`（`BF.qr`）。
 项目地址：https://github.com/kazuhikoarase/qrcode-generator
 
 ```

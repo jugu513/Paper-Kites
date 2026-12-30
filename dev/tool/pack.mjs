@@ -17,27 +17,27 @@ const PUB = path.dirname(ROOT);   /* 仓库根：面向使用者的发布成品�
 const OUT_DIR = path.join(PUB, 'dist');
 const OUT = path.join(OUT_DIR, PKG + '-win.zip');
 /* 启动器与诊断工具放 zip 顶层：解压后一眼可见，双击即用；其余程序文件进「程序」子目录。 */
-const LAUNCHER = '一键启动北风.bat';
-const TOP_FILES = ['诊断北风.bat'];  /* 预案诊断工具，同样放最外层 */
+const LAUNCHER = '一键启动纸鸢.bat';
+const TOP_FILES = ['诊断纸鸢.bat'];  /* 预案诊断工具，同样放最外层 */
 const SUBDIR = '程序';
 const FILES = [
   PKG + '.html',
-  '北风服务.py',         /* 守护服务（独立文件，随包携带，不再从 bat 抽取） */
-  '启动北风.bat',        /* 兼容启动器：系统 Python/Node/Windows PowerShell */
-  '启动北风.sh',
+  '纸鸢服务.py',         /* 守护服务（独立文件，随包携带，不再从 bat 抽取） */
+  '启动纸鸢.bat',        /* 兼容启动器：系统 Python/Node/Windows PowerShell */
+  '启动纸鸢.sh',
   '安装环境.bat',
   '校验文件.bat',
   '创建桌面快捷方式.bat',
-  '北风.ico',
+  '纸鸢.ico',
   'README.md',
   'LICENSE',
   'THIRD-PARTY-NOTICES.md',
 ];
 /* 强化版自带运行时：整个目录递归打进包（Windows embeddable Python，仅标准库）。
-   不依赖系统是否装 Python/Node，双击「一键启动北风.bat」必定能跑。 */
+   不依赖系统是否装 Python/Node，双击「一键启动纸鸢.bat」必定能跑。 */
 const DIRS = ['运行时'];
 /* 官方指纹：与 README、校验文件.bat 保持一致；改成品必须三处同步（selfcheck 的成品指纹闸门会盯成品）。 */
-const EXPECT_MD5 = '7fb565478a2fb95c5bdac3f2210b4953';
+const EXPECT_MD5 = '27bc42270403403cd01ee8a461e77acd';
 
 const md5 = (p) => crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
 
@@ -62,7 +62,7 @@ if (missing.length || missingDirs.length) {
 console.log('  ✓ 用户文件齐：' + (FILES.length + 1 + TOP_FILES.length) + ' 项（含顶层启动器与诊断）+ 目录 ' + DIRS.length + ' 个');
 
 /* ② 打包：zip 内套 PKG/ 一层，解压不散文件。
-   目录结构：PKG/一键启动北风.bat（顶层，双击即用）
+   目录结构：PKG/一键启动纸鸢.bat（顶层，双击即用）
              PKG/程序/<全部程序文件 + 运行时/>（其余都收进子目录）
    -X 不带扩展属性，-q 不刷屏。 */
 fs.mkdirSync(OUT_DIR, { recursive: true });

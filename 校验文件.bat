@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
-title 北风 · 校验文件完整性
+title 纸鸢 · 校验文件完整性
 cd /d "%~dp0"
 rem 官方指纹（与 README 中的 md5 一致），程序更新后需同步更新。
 set EXPECT=7fb565478a2fb95c5bdac3f2210b4953
 set BAD=0
-call :check "北风V0.1.0-Preview.html"
+call :check "纸鸢V0.1.0.html"
 rem index.html 只在仓库根存在（绿色版包里没有它），没有就跳过
 if exist "index.html" call :check "index.html"
 if "%BAD%"=="1" goto fail
@@ -35,6 +35,6 @@ exit /b 0
 :fail
 echo.
 echo [X] 校验未通过：文件可能下载不完整或被改动。
-echo     请重新下载 北风V0.1.0-Preview.html。
+echo     请重新下载 纸鸢V0.1.0.html。
 pause
 exit /b 1

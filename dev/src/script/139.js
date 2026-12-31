@@ -450,6 +450,44 @@
     if (t.closest('[data-cp-add]')) { if (BF.settingsUI.cpForm) BF.settingsUI.cpForm(''); return; }
     if (t.closest('[data-cp-edit]')) { const b = t.closest('[data-cp-edit]'); if (BF.settingsUI.cpForm) BF.settingsUI.cpForm(b.getAttribute('data-cp-edit')); return; }
     if (t.closest('[data-cp-del]')) { const b = t.closest('[data-cp-del]'); if (BF.settingsUI.cpDel) BF.settingsUI.cpDel(b.getAttribute('data-cp-del')); return; }
+    /* 助手权限与记录：切档、收回、撤回最近一步。
+       切档复用 BF.dsl.grantPerm 的确认链路（不在这里自己弹窗）；
+       收回走 revokePerm（档位、授权时间、密钥标记一并清）。
+       面板里的计数/状态都来自 BF.dsl.grantInfo / BF.undo.list，操作后重渲染设置页即可。 */
+    if (t.closest('[data-perm-set]')) {
+      const lv = t.closest('[data-perm-set]').getAttribute('data-perm-set') || 'read';
+      const done = function (res) {
+        if (res === 'read' || lv === 'read') BF.noti.success('已切回只读权限');
+        else if (res === lv) BF.noti.success('权限已切到：' + ({ data: '可改数据', full: '可改设置', secrets: '可读密钥' }[lv] || lv));
+        if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render();
+      };
+      try {
+        const r = (BF.dsl && BF.dsl.grantPerm) ? BF.dsl.grantPerm(lv) : lv;
+        if (r && typeof r.then === 'function') r.then(done); else done(r);
+      } catch (e) { BF.err.report('agent.permSet', e); }
+      return;
+    }
+    if (t.closest('[data-perm-revoke]')) {
+      try {
+        if (BF.dsl && BF.dsl.revokePerm) BF.dsl.revokePerm();
+        if (BF.agent && BF.agent.revoke) { BF.agent.revoke('data'); BF.agent.revoke('full'); BF.agent.revoke('secrets'); }
+        BF.noti.success('已收回权限，当前只读');
+      } catch (e) { BF.err.report('agent.permRevoke', e); }
+      if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render();
+      return;
+    }
+    if (t.closest('[data-agent-undo]')) {
+      try {
+        if (BF.undo && BF.undo.count && BF.undo.count()) {
+          const ok = BF.undo.undo();
+          if (!ok) BF.noti.info('这一步现在不能撤回（可能属于另一本书，或已失效）');
+        } else {
+          BF.noti.info('当前没有可撤回的操作');
+        }
+      } catch (e) { BF.err.report('agent.undo', e); }
+      if (BF.settingsUI && BF.settingsUI.render) BF.settingsUI.render();
+      return;
+    }
     if (t.closest('[data-caps-reset]')) {
       /* 清当前模型的能力画像缓存：只丢探测结论，下次对话/Agent 自动重探，无数据损失 */
       try { if (BF.ai.capProbe) BF.ai.capProbe.clear(); } catch (e) {}

@@ -115,7 +115,9 @@ BF.undo = (function () {
     return true;
   }
   function count() { return _stack.length; }
-  return { push: push, undo: undo, undoOne: undoOne, count: count };
+  /* 只读视图：设置页「助手权限与记录」列出最近可撤回的操作（label 只读，不暴露 undo 闭包） */
+  function list() { return _stack.map(function (r) { return { label: r.label, bookId: r.bookId }; }); }
+  return { push: push, undo: undo, undoOne: undoOne, count: count, list: list };
 })();
 
 /* 下一步引导器 BF.next。

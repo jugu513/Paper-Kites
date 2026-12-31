@@ -368,6 +368,9 @@ BF.boot = {
       BF.heal.run();
       if (BF.trace) BF.trace.mark('数据自愈');
       BF.bk.startAuto();
+      /* 数据格式版本守卫：旧版本数据在首次以新版打开时先自动备份，再记下新版本号。
+         后台执行，不阻塞首页渲染；失败留痕不打断启动。 */
+      try { BF.bk.upgradeGuard().catch(function (e) { BF.err.report('bk.upgradeGuard', e); }); } catch (e) { BF.err.report('bk.upgradeGuard', e); }
       /* 跨标签同步单通道统一走 BF.sync（heal.run 里 start，模块加载时即注册
          SYNC_REMOTE 统一订阅器）——此处不需要重复 init 与转发。 */
       /* 设置/书架变化 → 工作区同步调度 */

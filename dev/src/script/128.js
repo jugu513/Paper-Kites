@@ -158,6 +158,26 @@ BF.dsl = (function () {
     }
     return BF.store.stripPresetSecrets(out);
   }
+  /* 权限状态的只读快照：设置页「助手权限与记录」用它显示档位、授权时间与到期时间，
+     避免界面自己重算 TTL（两处算法会漂——到期时间显示与真实判定必须同源）。 */
+  function _grantInfo() {
+    var lv = _permLevel();
+    var g = 0;
+    try { g = _sGet(LS_GRANT, 0) || 0; } catch (e) { g = 0; }
+    return {
+      level: lv,
+      grantedAt: g,
+      expiresAt: g ? (g + PERM_TTL) : 0,
+      ttlDays: Math.round(PERM_TTL / 86400000),
+      secretGranted: _secretGranted(),
+    };
+  }
+  /* 收回权限：档位回到只读，清掉授权时间与密钥访问标记。
+     界面上「只读」与「收回权限」都走这一条，不留两种复位路径。 */
+  function _revokePerm() {
+    try { _sSet(LS_PERM, 'read'); _sSet(LS_GRANT, 0); _sSet(LS_SECRET_OK, false); } catch (e) {}
+    return 'read';
+  }
   /* 启动即迁移：旧版把权限档位持久化在 localStorage，进入时清掉降回只读 */
   try { _migrateLegacyPerm(); } catch (e) {}
 
@@ -165,6 +185,8 @@ BF.dsl = (function () {
     PERM_LEVELS: PERM_LEVELS.slice(),
     permLevel: _permLevel,
     grantPerm: _grantPerm,
+    grantInfo: _grantInfo,
+    revokePerm: _revokePerm,
     permCan: _permCan,
     permWrite: _permWrite,
     secretGate: _secretGate,

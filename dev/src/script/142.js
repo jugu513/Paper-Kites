@@ -956,12 +956,35 @@ BF.bk = (function () {
       }
     }, 6 * 3600 * 1000);
   }
+  /* ---- 数据格式版本与升级前自动备份 ----
+     数据格式要改版时，先把 SCHEMA_NOW 加一。启动时比较本地记录的版本号：
+     旧数据存在但版本号落后 → 先 autoNow('升级前备份') 留一份自动备份，再写新版本号。
+     新用户（没有书/笔记/划线）不备份，只写版本号。版本号存 localStorage 单键，
+     不塞进设置 schema（那是用户可见设置，不该混入内部版本标记）。 */
+  const SCHEMA_KEY = 'pk_schema';
+  const SCHEMA_NOW = 1;
+  async function upgradeGuard() {
+    try {
+      const cur = Number(BF.store.lsGet(SCHEMA_KEY, 0)) || 0;
+      if (cur === SCHEMA_NOW) return false;
+      const books = BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || [];
+      const notes = BF.store.lsGetArray(BF.store.K.NOTES, []) || [];
+      const marks = BF.store.lsGetArray(BF.store.K.HIGHLIGHTS, []) || [];
+      const hasData = books.length > 0 || notes.length > 0 || marks.length > 0;
+      if (hasData) {
+        await autoNow('升级前备份');
+        BF.log && BF.log.info('数据格式 v' + (cur || 0) + ' → v' + SCHEMA_NOW + '：升级前已生成自动备份');
+      }
+      BF.store.lsSet(SCHEMA_KEY, SCHEMA_NOW);
+      return true;
+    } catch (e) { try { BF.err.report('bk.upgradeGuard', e); } catch (_) {} return false; }
+  }
   /* 目录镜像（P0）专用接口：
      snapshotObject —— 生成整份快照对象（含密钥，目录是本机自己的磁盘，不脱敏；
        仅对外导出才经 exportFull 的剥离逻辑）。
      applySilent   —— 静默恢复（跳过交互确认，保留校验和/形状/回滚/渲染）。 */
   const snapshotObject = function (withSecrets) { return _snapshot({ withSecrets: withSecrets !== false }); };
   const applySilent = function (bk) { return _apply(bk, { silent: true }); };
-  return { autoNow, list, listAsync, restoreAt, delAt, exportFull, exportWithAsk, importFile, resetAll, startAuto, _apply, _ckSum, _sha256, snapshotObject, applySilent, PRIV_KEYS, hasCrypto: _hasCrypto, isSecureCtx: isSecureCtx, cryptoDiagnosis: cryptoDiagnosis };
+  return { autoNow, list, listAsync, restoreAt, delAt, exportFull, exportWithAsk, importFile, resetAll, startAuto, upgradeGuard, _apply, _ckSum, _sha256, snapshotObject, applySilent, PRIV_KEYS, hasCrypto: _hasCrypto, isSecureCtx: isSecureCtx, cryptoDiagnosis: cryptoDiagnosis };
 })();
 

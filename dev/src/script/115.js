@@ -3,6 +3,29 @@
    （与界面按钮同一个入口），因此确认框、撤销栈、通知、hub 鉴权链路全部原样保留。
    不提供通用命令 runner（直连 BF.commands.run 没有鉴权），不暴露任意属性路径，密钥零接触。
    设置建议仍走「建议 + 授权」弹窗：模型能提建议，但一条都不会自己落地，必须用户点头。 */
+/* 助手操作记录：每次 Agent 调用工具留一条（工具名 + 参数摘要 + 成败），只存本次会话
+   （sessionStorage，关页即清）。设置页「助手权限与记录」读它，让「它刚才做了什么」可见。
+   记录不算功能前提：存储不可用或写满就静默跳过，不影响工具执行本身。 */
+BF.ai._audit = function (name, arg, out) {
+  try {
+    var list = BF.store.ssGet ? (BF.store.ssGet('pk_agent_audit', []) || []) : [];
+    if (!Array.isArray(list)) list = [];
+    var s = String(out == null ? '' : out);
+    list.push({
+      t: Date.now(), name: String(name || '').slice(0, 40),
+      arg: String(arg == null ? '' : arg).slice(0, 80),
+      ok: !/(失败|未保存|未批准|不存在工具|追加失败)/.test(s)
+    });
+    if (list.length > 30) list = list.slice(-30);
+    if (BF.store.ssSet) BF.store.ssSet('pk_agent_audit', list);
+  } catch (e) { try { BF.err.report('ai.audit', e); } catch (_) {} }
+};
+BF.ai._auditList = function () {
+  try {
+    var l = BF.store.ssGet ? BF.store.ssGet('pk_agent_audit', []) : [];
+    return Array.isArray(l) ? l : [];
+  } catch (e) { return []; }
+};
 /* 两个内部 helper：按 id / 书名定位书，以及长数组摘要。下划线前缀，不在白名单，模型调不到。 */
 const _bfAgentBook = function (s) {
   const books = BF.store.lsGetArray(BF.store.K.BOOKS_META, []) || [];
@@ -1698,6 +1721,8 @@ BF.ai.agentRun = async function (messages, opt) {
         }
         /* 必须 await：建议通道要等用户在弹窗里点选，是 Promise。 */
         try { result = await fn(argStr); } catch (e) { result = '工具调用失败：' + (e && e.message || e); }
+        /* 留痕在工具执行之后：拒绝/失败的结果也如实记下（ok=false），面板据此区分成败 */
+        try { BF.ai._audit(name, argStr, result); } catch (e) {}
         if (/已允许并应用/.test(String(result))) _appliedWrites++;
         try { result = typeof result === 'string' ? result : JSON.stringify(result); } catch (e) { result = String(result); }
       }

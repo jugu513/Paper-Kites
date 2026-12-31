@@ -1,3 +1,53 @@
+/* 助手权限与操作记录：当前权限档位（人话 + 到期时间）、档位按钮、最近工具调用、
+   最近可撤回操作。数据全部读 BF.dsl / BF.ai._auditList / BF.undo.list 的只读视图，
+   界面不自己算授权有效期，也不另存一份权限状态。 */
+BF.settingsUI._agentPermHtml = function () {
+  const esc = BF.dom.esc;
+  const info = (BF.dsl && BF.dsl.grantInfo) ? BF.dsl.grantInfo() : { level: 'read', grantedAt: 0, expiresAt: 0, ttlDays: 7 };
+  const LEVELS = [
+    ['read', '只读', '能看、能翻章、能搜索和朗读，不改任何数据'],
+    ['data', '可改数据', '能写便签、书架元数据和部分设置'],
+    ['full', '可改设置', '能改全部设置，也能执行不可逆操作'],
+    ['secrets', '可读密钥', '能读 AI 密钥明文，最高档']
+  ];
+  const cur = LEVELS.filter(function (x) { return x[0] === info.level; })[0] || LEVELS[0];
+  let when = '';
+  if (info.expiresAt) {
+    const d = new Date(info.expiresAt);
+    when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') +
+      ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  let html = '<div class="pane-hint">当前权限：<b>' + esc(cur[1]) + '</b>' +
+    (when ? '（本次会话有效，到 ' + esc(when) + ' 自动回到只读）' : '（只读；要写入时再授权）') +
+    '。助手改设置或写数据前会先问一句，写入可在下方撤回。</div>';
+  html += '<div class="row">' + LEVELS.map(function (x) {
+    const on = info.level === x[0];
+    return '<button class="btn btn-xs" data-perm-set="' + x[0] + '" title="' + BF.dom.escAttr(x[2]) + '"' + (on ? ' style="font-weight:600"' : '') + '>' + esc(x[1]) + '</button>';
+  }).join(' ') + ' <button class="btn btn-xs" data-perm-revoke>收回权限</button></div>';
+
+  const audit = (BF.ai && BF.ai._auditList) ? BF.ai._auditList() : [];
+  html += '<div class="row"><span class="u-dim-12">本次会话的助手操作（' + audit.length + ' 条）</span></div>';
+  if (!audit.length) {
+    html += '<div class="pane-hint">还没有调用记录。</div>';
+  } else {
+    html += '<ul class="pane-hint" style="margin:4px 0 0;padding-left:18px">';
+    audit.slice(-6).reverse().forEach(function (a) {
+      const d = new Date(a.t || 0);
+      const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      html += '<li>' + esc(hm) + ' <b>' + esc(a.name || '') + '</b>' + (a.arg ? ' ' + esc(String(a.arg).slice(0, 60)) : '') +
+        (a.ok === false ? ' <span class="u-warning-ink">未成功</span>' : '') + '</li>';
+    });
+    html += '</ul>';
+  }
+  const ul = (BF.undo && BF.undo.list) ? BF.undo.list() : [];
+  if (ul.length) {
+    html += '<div class="row"><span class="u-dim-12">最近可撤回：' + esc(ul[ul.length - 1].label) + '（共 ' + ul.length + ' 步）</span> <button class="btn btn-xs" data-agent-undo>撤回最近一步</button></div>';
+  } else {
+    html += '<div class="row"><span class="u-dim-12">当前没有可撤回的操作</span></div>';
+  }
+  return html;
+};
+
 /* 能力画像展示：把当前模型 BF.ai.capProbe 的画像渲染成一句人话。
    只读、不触网——探测在对话/Agent 时由 gateway 顺带完成，这里只念结论。 */
 BF.settingsUI._capsText = function () {
@@ -266,6 +316,7 @@ BF.settingsUI.register('ai', 5, function () {
       ),
       '并发/重试/自动降级/目标/PIN'
     ) +
+    BF.settingsUI._sub('助手权限与记录', BF.settingsUI._agentPermHtml()) +
     '</div>';
 });
 /* 存储面板：一张表逐区列「后端 / 条目 / 占用 / 可否迁移 / 承重」。
@@ -440,7 +491,6 @@ BF.settingsUI.register('help', 7, function () {
         items.map(function (it) { return '<kbd>' + esc(it) + '</kbd>'; }).join('') +
         '</div>'
       : '<p class="u-weak" >快捷键尚未绑定（启动时绑定，若为空请检查启动日志）</p>') +
-    '<p>DSL 终端内：Ctrl/Cmd+Enter 运行 · Ctrl/Cmd+S 保存 · Esc 关闭</p>' +
     '<div style="padding:10px 0"><button class="btn btn-sm" data-open-help>打开使用手册</button></div>' +
     '<div style="padding:0 0 10px"><button class="btn btn-sm" data-onboard-reset>再看一次首启引导</button></div>' +
     '</div></div>';

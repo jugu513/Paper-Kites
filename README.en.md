@@ -16,7 +16,7 @@ Both Windows builds embed the same `纸鸢V0.1.0.html`. The desktop build uses T
 
 ## Using it
 
-Drag TXT, EPUB, PDF, MOBI, AZW3, PRC, PDB, DOCX, ODT, HTML, FB2, MD, RTF or CBZ onto the shelf. On an empty shelf, "先读示例书" loads five public-domain Chinese classics. The reader has paginated and scrolling modes, font and margin controls, light / dark / paper / eye-care themes, accent colours, vertical text and grayscale.
+Drag TXT, EPUB, PDF, MOBI, AZW3, PRC, PDB, DOCX, ODT, HTML, FB2, MD, RTF or CBZ onto the shelf. On an empty shelf, "先读示例书" loads five public-domain Chinese classics. The reader has paginated and scrolling modes, font, line height and margin controls, light / dark / paper / eye-care themes, accent colours, vertical text and grayscale.
 
 Select text to highlight, annotate, bookmark or render a cinnabar-sealed reading card (3:4 portrait, 1:1 square, 16:9 wide; drawn locally). The shelf menu exports a light pack: one book with highlights, notes and progress as a single HTML file to send to a friend. Over the same Wi-Fi, "扫码传书" sends it to your phone. Read-aloud uses local Chinese voices by default; online voices need a forwarder and your own credentials. Focus timer, white noise and reading stats live on the "我的" page.
 
@@ -24,7 +24,7 @@ Select text to highlight, annotate, bookmark or render a cinnabar-sealed reading
 
 ## AI assistant
 
-The assistant calls local tools across the shelf: find books, analyse plots, generate reading cards, search and jump chapters, take notes, change settings. Write operations ask for confirmation and can be undone. A built-in free model works without registration or a key; to use another provider, put your own key in Settings → AI 服务. Keys stay on this machine and are included when you export settings or a backup.
+The assistant calls local tools across the shelf: find books, analyse plots, generate reading cards, search and jump chapters, take notes, change settings. Write operations ask first and can be undone. The built-in free model needs no registration or key, but it is a shared quota that can be rate-limited or stop working; switch to your own provider in Settings → AI 服务. Keys stay on this machine and are included when you export settings or a backup.
 
 For a programmable terminal and script-driven operations, see Beifeng: <https://github.com/jugu513/beifeng-reader>.
 
@@ -90,11 +90,17 @@ See [dev/docs/ARCHITECTURE.md](dev/docs/ARCHITECTURE.md).
 
 ## Limitations
 
-No cloud sync; copy `data/` or export a backup when switching devices. Opening the HTML directly keeps data in the browser, so clearing browser storage loses it; the launcher mirrors data to `data/`. Online TTS voices need a forwarder and your own credentials, otherwise local voices are used. Q&A uses the built-in free model by default, which the provider rate-limits; it can be disabled in settings if you do not want text sent out.
+No cloud sync; copy `data/` or export a backup when switching devices. Opening the HTML directly keeps data in the browser, so clearing browser storage loses it; the launcher mirrors data to `data/`. Online TTS voices need a forwarder and your own credentials, otherwise local voices are used. The built-in free model can be rate-limited or stop working; Q&A can be disabled in settings if you do not want text sent out.
 
 ## Feedback
 
 Open a [GitHub Issue](https://github.com/jugu513/Paper-Kites/issues/new) or email **bytelate@163.com** (also reachable from "我的 → 关于 → 联系作者" in the app). Include which build you used, OS and browser version, steps to reproduce and a screenshot if possible.
+
+## Tip jar
+
+If it helps, you can buy me a milk tea.
+
+<img src="docs/assets/收款码.png" alt="WeChat QR" width="200"> <img src="docs/assets/收款码-支付宝.jpg" alt="Alipay QR" width="200">
 
 ## License
 

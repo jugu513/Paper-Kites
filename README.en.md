@@ -70,9 +70,9 @@ Requires Windows 10 1809+ / 11 and Microsoft Edge WebView2 Runtime. Nothing is w
 
 ```bash
 md5sum 纸鸢V0.1.0.html
-# expected: 574e595e667af59255df83f5dd73aa96
+# expected: 8201fb7bce4d7a543cf83ed8e9db936f
 wc -lc 纸鸢V0.1.0.html
-# expected: 55708 lines / 3432045 bytes
+# expected: 55719 lines / 3432853 bytes
 ```
 
 ## Build from source

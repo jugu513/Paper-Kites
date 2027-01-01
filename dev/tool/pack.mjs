@@ -37,7 +37,7 @@ const FILES = [
    不依赖系统是否装 Python/Node，双击「一键启动纸鸢.bat」必定能跑。 */
 const DIRS = ['运行时'];
 /* 官方指纹：与 README、校验文件.bat 保持一致；改成品必须三处同步（selfcheck 的成品指纹闸门会盯成品）。 */
-const EXPECT_MD5 = '33b06ec9a0da7ebc8081cdb4bbee851e';
+const EXPECT_MD5 = '1173444eee6f18d155888b63b9bde480';
 
 const md5 = (p) => crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
 

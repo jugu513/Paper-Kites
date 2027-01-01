@@ -1160,11 +1160,11 @@ BF.plans = (function () {
     const svcOn = !!(BF.ctl && BF.ctl.available && BF.ctl.available());
     const out = [];
     out.push('<div class="settings-section"><h4 class="bf-plans-title">自动预案</h4>');
-    out.push('<div class="pane-hint">纸鸢在后台自动体检：异常命中就自己修，并记录在这里。多数修复静默完成，不打断阅读。' +
-      (svcOn ? '本机服务另有一套巡检（数据目录/主程序/令牌/日志），每 5 分钟自动跑一次。' : '用「一键启动纸鸢.bat」打开可启用本机服务巡检。') + '</div>');
+    out.push('<div class="pane-hint">自动体检的记录。' +
+      (svcOn ? '本机服务每 5 分钟巡检一次。' : '用「一键启动纸鸢.bat」打开可启用本机服务巡检。') + '</div>');
     out.push('<div class="bf-plans-actions"><button class="btn btn-sm" data-plans-run>立即体检一次</button></div>');
     if (!rows.length) {
-      out.push('<div class="bf-set-hint" data-plans-msg>还没有执行记录。点上方按钮立即体检，或等后台自动巡检。</div>');
+      out.push('<div class="bf-set-hint" data-plans-msg>还没有记录。点上方按钮立即体检。</div>');
     } else {
       out.push('<div data-plans-msg class="bf-set-hint"></div>');
       out.push('<div class="bf-plans-list">');

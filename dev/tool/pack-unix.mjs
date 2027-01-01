@@ -5,8 +5,8 @@
    与 pack.mjs（Windows 版）的区别：
      · Windows 版自带 embeddable Python 运行时（Windows 才有），故包 12 MB；
        mac/Linux 零依赖——系统自带 python3，故不带运行时，包仅几百 KB。
-     · 启动器是 启动北风.sh（不是 .bat），且需保留可执行位。
-     · 不装 .bat（Windows 专用）、不装 北风服务.py（sh 启动器自带内嵌服务代码）。
+     · 启动器是 启动纸鸢.sh（不是 .bat），且需保留可执行位。
+     · 不装 .bat（Windows 专用）、不装 纸鸢服务.py（sh 启动器自带内嵌服务代码）。
    产出：dist/<PKG>-unix.zip，内部套一层同名文件夹，解压不散文件。 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,19 +17,19 @@ import { ROOT, PKG } from './patch.mjs';
 const PUB = path.dirname(ROOT);   /* 仓库根：面向使用者的发布成品与启动器都在这里 */
 const OUT_DIR = path.join(PUB, 'dist');
 const OUT = path.join(OUT_DIR, PKG + '-unix.zip');
-const LAUNCHER = '启动北风.sh';
+const LAUNCHER = '启动纸鸢.sh';
 const SUBDIR = '程序';
 const FILES = [
   PKG + '.html',
-  '启动北风.sh',
-  '北风服务.py',     /* 供 Node 路径与手动部署使用 */
+  '启动纸鸢.sh',
+  '纸鸢服务.py',     /* 供 Node 路径与手动部署使用 */
   'README.md',
   'LICENSE',
   'THIRD-PARTY-NOTICES.md',
-  '北风.ico',        /* 图标：可自行拖到 Dock / 桌面 */
+  '纸鸢.ico',        /* 图标：可自行拖到 Dock / 桌面 */
 ];
 /* 官方指纹：与 README、校验文件.bat、pack.mjs 保持一致；改成品必须同步。 */
-const EXPECT_MD5 = '33b06ec9a0da7ebc8081cdb4bbee851e';
+const EXPECT_MD5 = '1173444eee6f18d155888b63b9bde480';
 
 const md5 = (p) => crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
 
@@ -49,13 +49,13 @@ if (missing.length) { console.error('✗ 缺文件：' + missing.join('、')); p
 console.log('  ✓ 用户文件齐 · ' + FILES.length + ' 项');
 
 /* ② 打包：zip 内套 PKG/ 一层。
-   目录结构：PKG/启动北风.sh（顶层，chmod +x 后直接跑）
+   目录结构：PKG/启动纸鸢.sh（顶层，chmod +x 后直接跑）
              PKG/程序/<其余程序文件>（其余都收进子目录，与 Windows 版一致） */
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const stage = path.join(OUT_DIR, PKG);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
-/* 启动器放最外层：解压后一眼可见，chmod +x 后 ./启动北风.sh 即用 */
+/* 启动器放最外层：解压后一眼可见，chmod +x 后 ./启动纸鸢.sh 即用 */
 fs.copyFileSync(path.join(PUB, LAUNCHER), path.join(stage, LAUNCHER));
 fs.chmodSync(path.join(stage, LAUNCHER), 0o755);
 const sub = path.join(stage, SUBDIR);
@@ -80,10 +80,10 @@ const rootOk = entries.every((e) => e.startsWith(PKG + '/'));
 const launcherTop = entries.includes(PKG + '/' + LAUNCHER);
 const appInSub = entries.includes(PKG + '/' + SUBDIR + '/' + PKG + '.html');
 /* zip 会保留 Unix 权限位（-X 只影响扩展属性，不影响权限）。
-   启动器必须带 x 位，否则解压后 ./启动北风.sh 报 Permission denied。
+   启动器必须带 x 位，否则解压后 ./启动纸鸢.sh 报 Permission denied。
    unzip -Z 的权限列形如 -rwxr-xr-x，逐字符判断第 4 位是否为 x。 */
 const perm = spawnSync('unzip', ['-Z', '-l', OUT], { encoding: 'utf8' });
-const shLines = String(perm.stdout || '').split('\n').filter((l) => l.includes('启动北风.sh'));
+const shLines = String(perm.stdout || '').split('\n').filter((l) => l.includes('启动纸鸢.sh'));
 const execOk = shLines.length > 0 && shLines.every((l) => {
   const m = l.match(/^([-dl])([rwx-]{9})/);
   if (!m) return false;

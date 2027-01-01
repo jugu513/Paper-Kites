@@ -1475,9 +1475,13 @@ BF.library.exportLightPack = async function (bookId, opts) {
        超时兜底 24s（大书解压入库可能较慢）；不写死任何业务逻辑，只调公开入口。 */
     const boot = '<script id="bf-pack" type="application/json">' + json + '<\/script>\n' +
       '<script>(function(){var d=document.documentElement;d.classList.add("bf-pack-boot");var s=document.createElement("style");s.textContent=".bf-pack-boot #onboard,.bf-pack-boot .bf-noti-list{display:none!important}";document.head.appendChild(s);var n=0;function done(){d.classList.remove("bf-pack-boot");}function go(){n++;if(!(window.BF&&BF.library&&BF.library.importLightPack&&BF.app&&BF.app.openBook)){if(n<240)setTimeout(go,100);else done();return;}var el=document.getElementById("bf-pack");var data;try{data=JSON.parse(el.textContent);}catch(e){done();return;}el.remove();Promise.resolve(BF.library.importLightPack(data,{fromPack:true})).then(done,function(){done();});}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",go);else go();})();<\/script>\n';
+    /* 包内折叠说明 */
+    const note = '<details id="bf-pack-note" style="position:fixed;right:16px;bottom:16px;z-index:9999;max-width:320px;background:var(--bg-card,#fff);color:var(--text,#222);border:1px solid var(--border,#ddd);border-radius:8px;padding:10px 12px;font:13px/1.6 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.12)">' +
+      '<summary style="cursor:pointer;font-weight:600">轻读包</summary>' +
+      '<div style="margin-top:8px">《' + safeTitle + '》正文 + 划线、便签、进度。打开即导入，只补新增内容，不重复建书。进度按段和字符记，换字号或设备能回到原句。不联网。</div></details>\n';
     html = html.replace(/<title>[\s\S]*?<\/title>/i, function () { return '<title>' + safeTitle + ' · 纸鸢轻读包</title>'; });
     const bi = html.lastIndexOf('</body>');
-    html = html.slice(0, bi) + boot + html.slice(bi);
+    html = html.slice(0, bi) + boot + note + html.slice(bi);
     /* 扫码传书只要 HTML 本体，不落盘；暂存给 openTransfer 交给本机服务起临时局域网页。 */
     if (opts.skipDownload) {
       BF.library._lastPack = { html: html, name: b.title || '纸鸢', chapters: chapters.length, hls: hls.length };
@@ -1562,7 +1566,7 @@ BF.library.importLightPack = async function (pack, opts) {
 BF.library.openTransfer = async function (bookId) {
   try {
     if (!BF.ctl || !BF.ctl.available || !BF.ctl.available() || !BF.ctl.transfer) {
-      BF.noti.warn('扫码传书需通过本地服务（启动纸鸢）打开；在线版可用「生成轻读包」分享');
+      BF.noti.warn('扫码传书需要本机服务；在线版可用「生成轻读包」分享');
       return false;
     }
     const ok = await BF.library.exportLightPack(bookId, { skipDownload: true });

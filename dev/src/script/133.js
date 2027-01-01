@@ -332,10 +332,9 @@ BF.settingsUI.summary = function (id) {
       var on = !!(BF.ctl && BF.ctl.available && BF.ctl.available());
       return '本机服务：' + (on ? '在线 · 转发与巡检已接管' : '未启动 · 双击启动纸鸢');
     }
-    /* 自动预案：给条数与最近一次结果，卡面就能看出它是不是一直在干活。 */
     if (id === 'plans') {
       var h = (BF.plans && BF.plans.history ? BF.plans.history() : []) || [];
-      return '已记录 ' + h.length + ' 条 · 后台自动体检';
+      return '已记录 ' + h.length + ' 条';
     }
     /* 终端：定位类分区，一句话说清它能干什么，不摆 ASCII 参数。 */
     if (id === 'help') return '版本 ' + (BF.VERSION_DISPLAY || '');

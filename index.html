@@ -14453,11 +14453,11 @@ BF.mineTab = (function () {
          连续天数也会算错。同一个数在统计面板和本页各算一份必然打架。 */
       let today = 0, streak = 0, totalTxt = '0 分钟';
       try {
-        today = BF.stats.todayDisplay();
+        today = BF.stats.todayInclFocus();
         streak = BF.stats.streak();
         totalTxt = BF.stats.totalLabel ? BF.stats.totalLabel() : (BF.stats.total() + ' 小时');
       } catch (e) { BF.err && BF.err.report('mineTab.stats', e); }
-      el.textContent = '藏书 ' + books + ' · 便签 ' + notes + ' · 今日 ' + today + ' 分 · 累计 ' + totalTxt + ' · 连续 ' + streak + ' 天';
+      el.textContent = '藏书 ' + books + ' · 便签 ' + notes + ' · 今日 ' + today + ' 分' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + ' · 累计 ' + totalTxt + ' · 连续 ' + streak + ' 天';
     }
     if (verEl) {
       const v = (typeof VERSION !== 'undefined') ? ('V' + VERSION) : 'V0.1.0';
@@ -14881,7 +14881,7 @@ BF.qj = (function () {
     } catch (e) { return null; }
   }
   function dailyMap() { return (BF.store && BF.store.lsGet) ? (BF.store.lsGet(BF.store.K.DAILY, {}) || {}) : {}; }
-  function todayMin() { return (BF.stats && BF.stats.todayDisplay) ? BF.stats.todayDisplay() : 0; }
+  function todayMin() { return (BF.stats && BF.stats.todayInclFocus) ? BF.stats.todayInclFocus() : 0; }
   function goalMin() { return BF.settings.num('readGoal', 30); }
   function greeting() {
     const h = new Date().getHours();
@@ -14974,7 +14974,7 @@ BF.qj = (function () {
           '<div class="qj-ring"><svg viewBox="0 0 120 120">' +
             '<circle class="qj-ring__bg" cx="60" cy="60" r="' + R + '"></circle>' +
             '<circle class="qj-ring__fg" cx="60" cy="60" r="' + R + '" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - p)).toFixed(1) + '"></circle>' +
-          '</svg><div class="qj-ring__num"><b>' + tm + '</b><small>今日 · 分</small></div></div>' +
+          '</svg><div class="qj-ring__num"><b>' + tm + '</b><small>今日 · 分' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + '</small></div></div>' +
           '<div class="qj-ringbox__stats">' +
             '<div class="r"><span>目标</span><b>' + goal + ' 分</b></div>' +
             '<div class="r"><span>连续</span><b>' + streak + ' 天</b></div>' +
@@ -15068,7 +15068,7 @@ BF.qj = (function () {
 
     return stnHTML('ji') +
       '<div class="qj-nums">' +
-        '<div class="qj-num"><b>' + tm + '<small>分</small></b><span>今日</span></div>' +
+        '<div class="qj-num"><b>' + tm + '<small>分</small></b><span>今日' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + '</span></div>' +
         '<div class="qj-num"><b>' + weekMin + '<small>分</small></b><span>近 7 天</span></div>' +
         '<div class="qj-num"><b>' + totalTxt + '</b><span>累计</span></div>' +
         '<div class="qj-num"><b>' + streak + '<small>天</small></b><span>连续</span></div>' +
@@ -15174,7 +15174,7 @@ BF.qj = (function () {
   function refreshTrail() {
     try {
       const tm = todayMin(), goal = goalMin();
-      const t = $('qj-trail-today'); if (t) t.textContent = '今日 ' + tm + ' 分';
+      const t = $('qj-trail-today'); if (t) t.textContent = '今日 ' + tm + ' 分' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '');
       const g = $('qj-trail-goal'); if (g) g.textContent = '目标 ' + goal + ' 分';
       const x = $('qj-trail-x'); if (x) x.style.width = Math.round(Math.min(tm / (goal || 1), 1) * 100) + '%';
       const sk = $('qj-trail-streak'); if (sk) sk.textContent = '连续 ' + ((BF.stats && BF.stats.streak) ? BF.stats.streak() : 0) + ' 天';
@@ -15472,7 +15472,7 @@ BF.app.renderHome = function () {
   if (hs) {
     const daily = BF.store.lsGet(BF.store.K.DAILY, {});
     const todayKey = BF.stats ? BF.stats.todayKey() : '';
-    const todayMin = todayKey ? Math.round((daily[todayKey] || 0) / 60) : 0;
+    const todayMin = BF.stats.todayInclFocus ? BF.stats.todayInclFocus() : (todayKey ? Math.round((daily[todayKey] || 0) / 60) : 0);
     /* 总字数：书籍 size（字节）近似估算汉字数（UTF-8 中文 3 字节/字）
        优化：结果按「书籍数 + 各书 size 之和」做缓存键，命中则跳过 reduce。
        书籍增删改后键必然变化，缓存自动失效，无需手动清理。 */
@@ -15490,7 +15490,7 @@ BF.app.renderHome = function () {
     const streakN = BF.stats.streak ? BF.stats.streak() : 0;
     hs.innerHTML = '<span><span class="num" id="hs-books">' + books.length + '</span>书籍</span>' +
       '<span><span class="num" id="hs-words">' + BF.util.fmtNum(totalWords) + '</span>总字数</span>' +
-      '<span><span class="num" id="hs-today">' + todayMin + '</span>分钟今天</span>' +
+      '<span><span class="num" id="hs-today">' + todayMin + '</span>分钟今天' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + '</span>' +
       '<span><span class="num" id="hs-streak">' + streakN + '</span>天连续</span>';
     /* 数字变化 pop 动效 */
     if (old) {
@@ -27329,6 +27329,17 @@ BF.stats = (function () {
      展示值 = 落盘 + 未落盘；专注是否并入是**目标设置**的选择（goalIncludeFocus），
      不混进通用展示。 */
   function todayDisplay() { return today() + pending(); }
+  /* 今日专注分钟，读 focus_daily（秒）。 */
+  function focusToday() {
+    try {
+      const fd = BF.store.lsGet(BF.store.K.FOCUS_DAILY, {}) || {};
+      return Math.round((fd[todayKey()] || 0) / 60);
+    } catch (e) { return 0; }
+  }
+  /* 今日时长：阅读（落盘 + 未落盘）+ 可选专注。各展示处共用。 */
+  function todayInclFocus() {
+    return todayDisplay() + ((BF.settings && BF.settings.get('goalIncludeFocus')) ? focusToday() : 0);
+  }
   /* 连续打卡：从今天（或昨天，若今天尚未阅读）往前数连续有阅读记录的天数 */
   function streak() {
     const s = BF.store.lsGet(BF.store.K.DAILY, {});
@@ -27415,7 +27426,7 @@ BF.stats = (function () {
     }
     return { sec: sec, days: days, activeDays: activeDays };
   }
-  return { todayKey, add, addBook, startReaderTimer, stopReaderTimer, _flush, today, todayDisplay, total, totalMinutes, totalLabel, pending, takePendingSec, streak, bestStreak, streakInfo, bookMin, bookList, windowSum, periodSum };
+  return { todayKey, add, addBook, startReaderTimer, stopReaderTimer, _flush, today, todayDisplay, focusToday, todayInclFocus, total, totalMinutes, totalLabel, pending, takePendingSec, streak, bestStreak, streakInfo, bookMin, bookList, windowSum, periodSum };
 })();
 
 /* ================= R15. 模块注册 ================= */
@@ -33993,7 +34004,7 @@ BF.ai.tools = {
   nextChapter: function () { BF.reader.nextChapter(); return '已下一章'; },
   prevChapter: function () { BF.reader.prevChapter(); return '已上一章'; },
   cycleTheme: function () { BF.theme.cycle(); return '已切换外观'; },
-  getStats: function () { return '今日阅读 ' + BF.stats.todayDisplay() + ' 分钟，累计 ' + (BF.stats.totalLabel ? BF.stats.totalLabel() : (BF.stats.total() + ' 小时')); },
+  getStats: function () { return '今日阅读 ' + BF.stats.todayInclFocus() + ' 分钟' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + '，累计 ' + (BF.stats.totalLabel ? BF.stats.totalLabel() : (BF.stats.total() + ' 小时')); },
   /* 建议通道入口：把 key=value 建议交给授权弹窗，落地与否由用户决定。
      返回 Promise，字符串是给模型看的答复（含用户实际批准了哪些）。 */
   adviseSettings: function (arg) { return BF.ai.adviseSettings(arg); },
@@ -37640,16 +37651,9 @@ BF.goal = (function () {
      专注时长并入，目标达成判定随之含专注。
      键经 K 表真源（BF.store.K.FOCUS_DAILY），
      不散写字面键名。 */
-  function _focusTodayMin() {
-    if (!BF.settings.get('goalIncludeFocus')) return 0;
-    try {
-      const fd = BF.store.lsGet(BF.store.K.FOCUS_DAILY, {}) || {};
-      const k = BF.stats.todayKey();
-      return Math.round((fd[k] || 0) / 60);
-    } catch (e) { return 0; }
-  }
-  /* 含尚未落盘的累计分钟，避免目标达成后要等 5 分钟 flush 才感知 */
-  function todayMin() { return BF.stats.todayDisplay() + _focusTodayMin(); }
+  function _focusTodayMin() { return BF.stats.focusToday(); }
+  /* 与底栏、统计栏、报告同口径 */
+  function todayMin() { return BF.stats.todayInclFocus(); }
   /* 目标为 0 = 不设目标。数值读法走 num() 时 0 会如实落进来
      （`parseInt(...)||30` 那种读法会把 0 当没设），这里必须跟着分叉：
      除 0 会得到 Infinity% 、check 也会立刻判「已达成」。 */
@@ -37674,7 +37678,7 @@ BF.goal = (function () {
   function render() {
     const el = document.getElementById('goal-display');
     if (!el) return;
-    el.innerHTML = '<div style="font-size:13px">今日 ' + todayMin() + ' 分钟' +
+    el.innerHTML = '<div style="font-size:13px">今日 ' + todayMin() + ' 分钟' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') +
       (noGoal() ? '（未设目标）' : ' / 目标 ' + get() + ' 分钟') + '</div>' +
       '<div style="height:6px;background:var(--bg-input);border-radius:3px;margin-top:6px;overflow:hidden"><div style="height:100%;width:' + pct() + '%;background:var(--accent);border-radius:3px"></div></div>';
   }
@@ -37797,7 +37801,7 @@ BF.statsPanel = (function () {
       const _fmtH = function (sec) { return sec >= 3600 ? (Math.round(sec / 360) / 10) + 'h' : Math.round(sec / 60) + 'm'; };
       nums.innerHTML = '<div style="display:flex;gap:20px;flex-wrap:wrap"><div><span class="u-mono-20" >' + totalTxt + '</span> ' + totalUnit + '</div>' +
         '<div><span class="u-mono-20" >' + Math.round(weekSec / 60) + '</span> 分钟近7天</div>' +
-        '<div><span class="u-mono-20" >' + BF.stats.todayDisplay() + '</span> 分钟今天</div></div>' +
+        '<div><span class="u-mono-20" >' + BF.stats.todayInclFocus() + '</span> 分钟今天' + (BF.settings && BF.settings.get('goalIncludeFocus') ? '·含专注' : '') + '</div></div>' +
         '<div class="stat-periods" aria-label="连续阅读与自然周期汇总">' +
         '<span>当前连续 ' + _si.current + ' 天 · 最佳 ' + _si.best + ' 天</span>' +
         '<span>本周（自然周）' + _fmtH(_wk.sec) + ' · ' + _wk.activeDays + '/' + _wk.days + ' 天</span>' +
@@ -37806,7 +37810,7 @@ BF.statsPanel = (function () {
            不承诺"马上见效"，也不堆鼓励话术。有数据后自动消失。
            判据要含未落盘的 pending：落盘窗口是 5 分钟，刚开始读时 daily 还是空的，
            若只看 totalSec 会在同屏「今天 1 分钟」下错误显示「还没有阅读记录」。 */
-        (totalSec === 0 && Number(BF.stats.todayDisplay()) === 0 ? '<div class="stat-first-hint">还没有阅读记录。打开一本书读上几分钟，这里就会出现你的阅读时长、连续天数和热力图。</div>' : '');
+        (totalSec === 0 && Number(BF.stats.todayInclFocus()) === 0 ? '<div class="stat-first-hint">还没有阅读记录。打开一本书读上几分钟，这里就会出现你的阅读时长、连续天数和热力图。</div>' : '');
     }
     if (days) {
       const now = new Date();
@@ -37852,9 +37856,7 @@ BF.statsPanel = (function () {
       sf.innerHTML = '<div style="font-size:12px;color:var(--text-dim);display:flex;justify-content:space-between;padding:3px 0">' +
         '<span>今日专注</span><span class="u-mono" >' + fToday + ' 分钟' +
         (fWeek > 0 ? ' · 本周 ' + fWeek + ' 分钟' : '') +
-        /* 目标纳入专注关闭时如实标注口径，避免用户误以为
-           专注分钟在撑当日目标进度。空态（0 分钟）不标，留给空态文案。 */
-        (fToday > 0 && !BF.settings.get('goalIncludeFocus') ? ' · 未计入阅读目标' : '') +
+        (fToday > 0 ? (BF.settings.get('goalIncludeFocus') ? ' · 计入今日' : ' · 不计入目标') : '') +
         (fToday ? '' : '（开始一次番茄钟后统计）') + '</span></div>';
     }
     const bl = document.getElementById('stats-books');
@@ -39589,10 +39591,9 @@ BF.settingsUI.summary = function (id) {
       var on = !!(BF.ctl && BF.ctl.available && BF.ctl.available());
       return '本机服务：' + (on ? '在线 · 转发与巡检已接管' : '未启动 · 双击启动纸鸢');
     }
-    /* 自动预案：给条数与最近一次结果，卡面就能看出它是不是一直在干活。 */
     if (id === 'plans') {
       var h = (BF.plans && BF.plans.history ? BF.plans.history() : []) || [];
-      return '已记录 ' + h.length + ' 条 · 后台自动体检';
+      return '已记录 ' + h.length + ' 条';
     }
     /* 终端：定位类分区，一句话说清它能干什么，不摆 ASCII 参数。 */
     if (id === 'help') return '版本 ' + (BF.VERSION_DISPLAY || '');
@@ -52083,11 +52084,11 @@ BF.plans = (function () {
     const svcOn = !!(BF.ctl && BF.ctl.available && BF.ctl.available());
     const out = [];
     out.push('<div class="settings-section"><h4 class="bf-plans-title">自动预案</h4>');
-    out.push('<div class="pane-hint">纸鸢在后台自动体检：异常命中就自己修，并记录在这里。多数修复静默完成，不打断阅读。' +
-      (svcOn ? '本机服务另有一套巡检（数据目录/主程序/令牌/日志），每 5 分钟自动跑一次。' : '用「一键启动纸鸢.bat」打开可启用本机服务巡检。') + '</div>');
+    out.push('<div class="pane-hint">自动体检的记录。' +
+      (svcOn ? '本机服务每 5 分钟巡检一次。' : '用「一键启动纸鸢.bat」打开可启用本机服务巡检。') + '</div>');
     out.push('<div class="bf-plans-actions"><button class="btn btn-sm" data-plans-run>立即体检一次</button></div>');
     if (!rows.length) {
-      out.push('<div class="bf-set-hint" data-plans-msg>还没有执行记录。点上方按钮立即体检，或等后台自动巡检。</div>');
+      out.push('<div class="bf-set-hint" data-plans-msg>还没有记录。点上方按钮立即体检。</div>');
     } else {
       out.push('<div data-plans-msg class="bf-set-hint"></div>');
       out.push('<div class="bf-plans-list">');
@@ -55623,9 +55624,13 @@ BF.library.exportLightPack = async function (bookId, opts) {
        超时兜底 24s（大书解压入库可能较慢）；不写死任何业务逻辑，只调公开入口。 */
     const boot = '<script id="bf-pack" type="application/json">' + json + '<\/script>\n' +
       '<script>(function(){var d=document.documentElement;d.classList.add("bf-pack-boot");var s=document.createElement("style");s.textContent=".bf-pack-boot #onboard,.bf-pack-boot .bf-noti-list{display:none!important}";document.head.appendChild(s);var n=0;function done(){d.classList.remove("bf-pack-boot");}function go(){n++;if(!(window.BF&&BF.library&&BF.library.importLightPack&&BF.app&&BF.app.openBook)){if(n<240)setTimeout(go,100);else done();return;}var el=document.getElementById("bf-pack");var data;try{data=JSON.parse(el.textContent);}catch(e){done();return;}el.remove();Promise.resolve(BF.library.importLightPack(data,{fromPack:true})).then(done,function(){done();});}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",go);else go();})();<\/script>\n';
+    /* 包内折叠说明 */
+    const note = '<details id="bf-pack-note" style="position:fixed;right:16px;bottom:16px;z-index:9999;max-width:320px;background:var(--bg-card,#fff);color:var(--text,#222);border:1px solid var(--border,#ddd);border-radius:8px;padding:10px 12px;font:13px/1.6 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.12)">' +
+      '<summary style="cursor:pointer;font-weight:600">轻读包</summary>' +
+      '<div style="margin-top:8px">《' + safeTitle + '》正文 + 划线、便签、进度。打开即导入，只补新增内容，不重复建书。进度按段和字符记，换字号或设备能回到原句。不联网。</div></details>\n';
     html = html.replace(/<title>[\s\S]*?<\/title>/i, function () { return '<title>' + safeTitle + ' · 纸鸢轻读包</title>'; });
     const bi = html.lastIndexOf('</body>');
-    html = html.slice(0, bi) + boot + html.slice(bi);
+    html = html.slice(0, bi) + boot + note + html.slice(bi);
     /* 扫码传书只要 HTML 本体，不落盘；暂存给 openTransfer 交给本机服务起临时局域网页。 */
     if (opts.skipDownload) {
       BF.library._lastPack = { html: html, name: b.title || '纸鸢', chapters: chapters.length, hls: hls.length };
@@ -55710,7 +55715,7 @@ BF.library.importLightPack = async function (pack, opts) {
 BF.library.openTransfer = async function (bookId) {
   try {
     if (!BF.ctl || !BF.ctl.available || !BF.ctl.available() || !BF.ctl.transfer) {
-      BF.noti.warn('扫码传书需通过本地服务（启动纸鸢）打开；在线版可用「生成轻读包」分享');
+      BF.noti.warn('扫码传书需要本机服务；在线版可用「生成轻读包」分享');
       return false;
     }
     const ok = await BF.library.exportLightPack(bookId, { skipDownload: true });

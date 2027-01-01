@@ -16,15 +16,15 @@ import { ROOT, PKG, VER, VER_DISPLAY } from './patch.mjs';
 
 const PUB = path.dirname(ROOT);
 const NSI = path.join(ROOT, 'tool', 'installer.nsi');
-const ICON = path.join(PUB, '北风.ico');
+const ICON = path.join(PUB, '纸鸢.ico');
 const OUT_DIR = path.join(PUB, 'dist');
 const TMP_OUT = path.join(OUT_DIR, '_setup-tmp.exe');
 const OUT = path.join(OUT_DIR, PKG + '-Setup.exe');
 const PKG_FILES = [
-  PKG + '.html', '启动北风.bat', '安装环境.bat', '校验文件.bat',
-  '创建桌面快捷方式.bat', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', '北风.ico',
+  PKG + '.html', '一键启动纸鸢.bat', '启动纸鸢.bat', '安装环境.bat', '校验文件.bat',
+  '创建桌面快捷方式.bat', '校验文件.bat', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', '纸鸢.ico',
 ];
-const EXPECT_MD5 = '33b06ec9a0da7ebc8081cdb4bbee851e';
+const EXPECT_MD5 = '1173444eee6f18d155888b63b9bde480';
 
 /* ⓪ BOM 校验：NSIS 只认带 BOM 的 UTF-8 脚本里的中文字面量 */
 const head = fs.readFileSync(NSI).subarray(0, 3);
@@ -37,7 +37,7 @@ console.log('  ✓ installer.nsi UTF-8 BOM');
 /* ① 发布文件齐全 + 成品指纹（与 pack.mjs 同一 EXPECT，改成品要两处同步） */
 const missing = PKG_FILES.filter((f) => !fs.existsSync(path.join(PUB, f)));
 if (missing.length) { console.error('✗ 缺发布文件：' + missing.join('、')); process.exit(1); }
-if (!fs.existsSync(ICON)) { console.error('✗ 缺图标：北风.ico（先跑 python3 dev/tool/make-icon.py）'); process.exit(1); }
+if (!fs.existsSync(ICON)) { console.error('✗ 缺图标：纸鸢.ico（先跑 python3 dev/tool/make-icon.py）'); process.exit(1); }
 const h = crypto.createHash('md5').update(fs.readFileSync(path.join(PUB, PKG_FILES[0]))).digest('hex');
 if (h !== EXPECT_MD5) { console.error('✗ 成品指纹不符，拒绝构建：' + h); process.exit(1); }
 console.log('  ✓ 发布文件齐 · 成品指纹 ' + h);
@@ -68,7 +68,7 @@ console.log('  ✓ ' + path.relative(PUB, OUT) + ' · ' + (fs.statSync(OUT).size
 const l = spawnSync('7z', ['l', '-ba', OUT], { encoding: 'utf8' });
 if (l.status !== 0) { console.error('✗ 读取安装器失败'); process.exit(1); }
 const listing = String(l.stdout || '');
-const absent = [...PKG_FILES, 'Uninstall.exe', '北风.ico'].filter((f) => !listing.includes(f));
+const absent = [...PKG_FILES, 'Uninstall.exe', '纸鸢.ico'].filter((f) => !listing.includes(f));
 if (absent.length) { console.error('✗ 安装器里缺：' + absent.join('、')); process.exit(1); }
 console.log('  ✓ 安装器内容核对通过（' + (PKG_FILES.length + 2) + ' 项）');
 console.log('✓ 安装包构建完成：' + path.relative(PUB, OUT));

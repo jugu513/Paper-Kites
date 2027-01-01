@@ -39,4 +39,3 @@ SOFTWARE.
 - Readest（AGPL）、KOReader（GPL）、Calibre：仅作交互与格式处理思路参考，不并码。
 - W3C Annotation、WCAG 2.2、OASIS OpenDocument 等公开规范。
 
-更多来源与处理记录见 `dev/docs/ATTRIBUTION.md`。

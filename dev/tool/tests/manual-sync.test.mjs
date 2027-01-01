@@ -16,7 +16,7 @@ t.check('成品无「不含任何内置密钥」失实声明', !/程序不含任
 t.check('手册声明纸鸢内置免费模型', /已配备「纸鸢内置」免费模型/.test(SRC) && /无需注册或填写/.test(SRC));
 t.check('手册不再提内置凭据/还原/加密', !/内置凭据|不显示、不提供复制|拿到文件的人仍可从代码还原/.test(SRC));
 t.check('AI 助手入口已接线', /id: 'ai\.assistant'/.test(SRC) && /data-bwcmd="ai\.assistant"/.test(TPL) && /data-cmd="ai\.assistant"/.test(TPL));
-t.check('手册声明自填密钥边界', /自填密钥只存本机，导出设置或备份即等于交出密钥/.test(SRC));
+t.check('手册声明自填密钥边界', /自填密钥只存本机，导出和备份默认剥离/.test(SRC));
 
 /* ③ 本批新增操作进手册 */
 t.check('手册：语速按书记忆', /语速每本书独立记忆/.test(SRC));

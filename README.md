@@ -8,7 +8,7 @@
 
 | 形态 | 文件 | 怎么用 |
 |---|---|---|
-| Windows 桌面绿色版 | [V0.1.0-Windows-Green-Portable-Tauri.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable-Tauri.zip) | 解压双击 `纸鸢.exe`，独立窗口，约 13.2 MB，需 WebView2 |
+| Windows 桌面绿色版 | [V0.1.0-Windows-Green-Portable-Tauri.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable-Tauri.zip) | 解压双击 `纸鸢.exe`，独立窗口，约 13.9 MB，需 WebView2 |
 | Windows 轻量绿色版 | [V0.1.0-Windows-Green-Portable.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable.zip) | 解压双击 `一键启动纸鸢.bat`，约 11.7 MB，自带 Python 运行时 |
 | 单文件 HTML | [V0.1.0.html](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0.html) | 浏览器打开，约 3.3 MB，数据存在浏览器里 |
 
@@ -30,9 +30,7 @@
 
 ## AI 助手
 
-AI 助手能调用本机工具：找书、分析剧情、生成读书卡片、按书检索和跳章、记笔记、改设置。写入类操作先问一句，改完能撤回。程序配备免费模型，内置免费档不用注册也不填密钥，但它是公共额度，随时可能限流或失效；在「设置 → AI 服务」换成自己的服务商，密钥只存本机，导出设置或备份会一起带出去。
-
-想要脚本终端和可编程能力，看北风阅读器：<https://github.com/jugu513/beifeng-reader>。
+AI 助手能调用本机工具：找书、分析剧情、生成读书卡片、按书检索和跳章、记笔记、改设置。写入类操作先问一句，改完能撤回。程序配备免费模型，内置免费档不用注册也不填密钥，但它是公共额度，随时可能限流或失效；在「设置 → AI 服务」换成自己的服务商，密钥只存本机，导出和备份默认不带，勾上「包含 AI 密钥与 PIN」才会带出。
 
 ## 界面
 
@@ -86,9 +84,9 @@ AI 助手能调用本机工具：找书、分析剧情、生成读书卡片、�
 
 ```sh
 md5sum 纸鸢V0.1.0.html
-# 期望：8201fb7bce4d7a543cf83ed8e9db936f
+# 期望：64f3583f8c64ada35129af65a0513509
 wc -lc 纸鸢V0.1.0.html
-# 期望：55719 行 / 3432853 字节
+# 期望：55719 行 / 3432954 字节
 ```
 
 仓库根的 `纸鸢V0.1.0.html` 与 `index.html` 字节完全相同。
@@ -110,6 +108,10 @@ node dev/tool/serve.mjs 8791     # 本地预览
 ## 限制
 
 没有云同步，换设备要拷 `data/` 或导出再导入。直接双击 HTML 时数据存在浏览器里，清缓存会丢；用启动器打开有目录镜像兜底。3.3 MB 首屏在慢机器上要等一下。在线语音要转发器和自己的凭据，不配就用本地语音。内置免费模型会限流，也可能失效；介意正文外发可在设置里停用问答。
+
+## 相关
+
+想要脚本终端和可编程能力，看北风阅读器：<https://github.com/jugu513/beifeng-reader>。
 
 ## 反馈
 

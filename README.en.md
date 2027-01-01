@@ -8,7 +8,7 @@ An offline Chinese reader in one ~3.3 MB HTML file. Bookshelf, reading, notes, r
 
 | Build | File | How to use |
 |---|---|---|
-| Windows desktop | [V0.1.0-Windows-Green-Portable-Tauri.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable-Tauri.zip) | Unzip, run `纸鸢.exe`; standalone window, ~13.2 MB, needs WebView2 |
+| Windows desktop | [V0.1.0-Windows-Green-Portable-Tauri.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable-Tauri.zip) | Unzip, run `纸鸢.exe`; standalone window, ~13.9 MB, needs WebView2 |
 | Windows portable | [V0.1.0-Windows-Green-Portable.zip](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0-Windows-Green-Portable.zip) | Unzip, run `一键启动纸鸢.bat`; ~11.7 MB with bundled Python runtime, no registry writes |
 | Single HTML | [V0.1.0.html](https://github.com/jugu513/Paper-Kites/releases/latest/download/V0.1.0.html) | Open in a browser, ~3.3 MB, data stays in the browser |
 
@@ -24,9 +24,7 @@ Select text to highlight, annotate, bookmark or render a cinnabar-sealed reading
 
 ## AI assistant
 
-The assistant calls local tools across the shelf: find books, analyse plots, generate reading cards, search and jump chapters, take notes, change settings. Write operations ask first and can be undone. The built-in free model needs no registration or key, but it is a shared quota that can be rate-limited or stop working; switch to your own provider in Settings → AI 服务. Keys stay on this machine and are included when you export settings or a backup.
-
-For a programmable terminal and script-driven operations, see Beifeng: <https://github.com/jugu513/beifeng-reader>.
+The assistant calls local tools across the shelf: find books, analyse plots, generate reading cards, search and jump chapters, take notes, change settings. Write operations ask first and can be undone. The built-in free model needs no registration or key, but it is a shared quota that can be rate-limited or stop working; switch to your own provider in Settings → AI 服务. Keys stay on this machine; exports and backups leave them out unless you tick the "include AI keys and PIN" box.
 
 ## Interface
 
@@ -70,9 +68,9 @@ Requires Windows 10 1809+ / 11 and Microsoft Edge WebView2 Runtime. Nothing is w
 
 ```bash
 md5sum 纸鸢V0.1.0.html
-# expected: 8201fb7bce4d7a543cf83ed8e9db936f
+# expected: 64f3583f8c64ada35129af65a0513509
 wc -lc 纸鸢V0.1.0.html
-# expected: 55719 lines / 3432853 bytes
+# expected: 55719 lines / 3432954 bytes
 ```
 
 ## Build from source
@@ -91,6 +89,10 @@ See [dev/docs/ARCHITECTURE.md](dev/docs/ARCHITECTURE.md).
 ## Limitations
 
 No cloud sync; copy `data/` or export a backup when switching devices. Opening the HTML directly keeps data in the browser, so clearing browser storage loses it; the launcher mirrors data to `data/`. Online TTS voices need a forwarder and your own credentials, otherwise local voices are used. The built-in free model can be rate-limited or stop working; Q&A can be disabled in settings if you do not want text sent out.
+
+## Related
+
+For a programmable terminal and script-driven operations, see Beifeng: <https://github.com/jugu513/beifeng-reader>.
 
 ## Feedback
 

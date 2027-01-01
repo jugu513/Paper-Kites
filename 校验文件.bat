@@ -3,7 +3,7 @@ chcp 65001 >nul
 title 纸鸢 · 校验文件完整性
 cd /d "%~dp0"
 rem 官方指纹（与 README 中的 md5 一致），程序更新后需同步更新。
-set EXPECT=7fb565478a2fb95c5bdac3f2210b4953
+set EXPECT=33b06ec9a0da7ebc8081cdb4bbee851e
 set BAD=0
 call :check "纸鸢V0.1.0.html"
 rem index.html 只在仓库根存在（绿色版包里没有它），没有就跳过
